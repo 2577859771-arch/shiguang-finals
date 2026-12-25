@@ -10,7 +10,7 @@
 - **全真自测与智能错题本**：随机组卷（单选 + 简答）、实时解析、答错自动收录至错题本，按错因分类复盘并标记「已攻克」。
 - **公式与考点速查库**：全局搜索（`⌘K`）、一键复制 LaTeX、易错警示与记忆口诀、钉选后一键打印「A4 双栏考前浓缩速记纸」。
 - **复习计划与沉浸番茄钟**：按 `学分 × (100 - 掌握度) ÷ 距考试天数` 自动排序优先级；内置 Web Audio API 离线环境白噪音（图书馆/窗外微雨/暖炉低吟）与沉浸全屏模式。
-- **AI 助教工坊**：默认提供诚实的「离线智能检索模式」，配置 `GEMINI_API_KEY` 或部署 Cloudflare Worker `/api/tutor` 即可解锁 **Gemini 4 Hydrogen** 实时分步推导。
+- **AI 助教工坊**：支持 **Google Gemini**（默认 `gemini-3.5-flash`，可选 `gemini-3.8-flash` / `gemini-helium` / `gemini-3.5-flash-lite`）、**DeepSeek**、**智谱 GLM**、**OpenAI GPT**、**通义千问 Qwen** 及自定义 OpenAI 兼容接口；支持多轮上下文追问、拉取账号可用 Gemini 模型列表、自动 404 回退至 `gemini-3.5-flash`，以及未填 Key 时的本地知识库检索。
 
 ## 本地运行
 

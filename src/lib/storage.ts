@@ -24,6 +24,15 @@ export function loadAppState(fallback: AppState): AppState {
       };
     }
 
+    // Migrate legacy broken default model 'gemini-4-hydrogen' cleanly to 'gemini-3.5-flash'
+    if (mergedProviders.gemini.model === 'gemini-4-hydrogen') {
+      mergedProviders.gemini = { ...mergedProviders.gemini, model: 'gemini-3.5-flash' };
+    }
+    const migratedGeminiModel =
+      parsed.settings?.geminiModel === 'gemini-4-hydrogen'
+        ? 'gemini-3.5-flash'
+        : parsed.settings?.geminiModel || mergedProviders.gemini.model;
+
     return {
       ...fallback,
       ...parsed,
@@ -36,6 +45,7 @@ export function loadAppState(fallback: AppState): AppState {
       settings: {
         ...fallback.settings,
         ...(parsed.settings ?? {}),
+        geminiModel: migratedGeminiModel,
         activeProvider: parsed.settings?.activeProvider ?? fallback.settings.activeProvider,
         providerConfigs: mergedProviders,
       },

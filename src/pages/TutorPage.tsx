@@ -9,15 +9,17 @@ import {
   Bot,
   Loader2,
   ExternalLink,
+  Trash2,
 } from 'lucide-react';
 import { AiProviderId, AppSettings, AppState, Flashcard, TutorMessage } from '../types';
-import { AI_PROVIDERS, getActiveProviderConfig } from '../lib/aiProviders';
+import { AI_PROVIDERS, createDefaultProviderConfigs, getActiveProviderConfig } from '../lib/aiProviders';
 import { askTutor, buildNotePromptForExternalAI, parseNotesToFlashcards } from '../lib/aiTutor';
 import { MathText } from '../components/MathText';
 
 interface TutorPageProps {
   state: AppState;
   onAddMessage: (msg: TutorMessage) => void;
+  onClearMessages: () => void;
   onAddFlashcards: (cards: Flashcard[]) => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onOpenSettings: () => void;
@@ -34,6 +36,7 @@ const QUICK_PROMPTS = [
 export function TutorPage({
   state,
   onAddMessage,
+  onClearMessages,
   onAddFlashcards,
   onUpdateSettings,
   onOpenSettings,
@@ -47,10 +50,22 @@ export function TutorPage({
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const { spec: activeSpec, config: activeCfg } = getActiveProviderConfig(state.settings);
+  const providerConfigs = state.settings.providerConfigs ?? createDefaultProviderConfigs();
   const isLiveMode = Boolean(
     (state.settings.useWorkerProxy && activeSpec.id === 'gemini') ||
       activeCfg.apiKey.trim(),
   );
+
+  const handleInlineKeySave = (keyVal: string) => {
+    const next = {
+      ...providerConfigs,
+      [activeSpec.id]: { ...providerConfigs[activeSpec.id], ...activeCfg, apiKey: keyVal },
+    };
+    onUpdateSettings({
+      providerConfigs: next,
+      ...(activeSpec.id === 'gemini' ? { geminiApiKey: keyVal } : {}),
+    });
+  };
 
   const handleSend = async (promptText?: string) => {
     const text = (promptText ?? input).trim();
@@ -157,19 +172,55 @@ export function TutorPage({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Chat Panel */}
         <div className="lg:col-span-7 editorial-card rounded-3xl flex flex-col h-[560px] overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-[var(--border)] flex items-center justify-between bg-[var(--surface-elevated)]">
-            <div className="flex items-center gap-2.5">
-              <span className="w-8 h-8 rounded-xl bg-[var(--pine-soft)] text-[var(--pine)] flex items-center justify-center">
+          <div className="px-5 py-3.5 border-b border-[var(--border)] flex items-center justify-between gap-2 bg-[var(--surface-elevated)]">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-8 h-8 rounded-xl bg-[var(--pine-soft)] text-[var(--pine)] flex items-center justify-center shrink-0">
                 <Sparkles className="w-4 h-4" />
               </span>
-              <div>
-                <div className="text-sm font-semibold text-[var(--ink)]">拾光 AI 备考导师</div>
-                <div className="text-[11px] text-[var(--ink-subtle)]">
-                  自动携带你的课程进度、考前天数与错题上下文
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-[var(--ink)] truncate">
+                  拾光 AI 导师 · {isLiveMode ? `${activeSpec.shortName} (${activeCfg.model})` : '待接入 API'}
+                </div>
+                <div className="text-[11px] text-[var(--ink-subtle)] truncate">
+                  {isLiveMode
+                    ? '已支持任意学科提问、LaTeX 分步推导与连续多轮追问'
+                    : '未填 Key 仅能检索本地笔记；下方可直接粘贴 API Key 解锁全能对话'}
                 </div>
               </div>
             </div>
+            <button
+              type="button"
+              onClick={onClearMessages}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border)] text-[11px] text-[var(--ink-subtle)] hover:text-[var(--ink)] hover:bg-[var(--bg-soft)] cursor-pointer shrink-0"
+              title="清空对话记录"
+            >
+              <Trash2 className="w-3 h-3" />
+              清空
+            </button>
           </div>
+
+          {!isLiveMode && (
+            <div className="px-4 py-2.5 bg-[var(--brass-soft)]/70 border-b border-[var(--brass)]/25 flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-medium text-[var(--brass)] shrink-0">
+                粘贴 {activeSpec.shortName} Key 立即解锁任意提问：
+              </span>
+              <input
+                type="password"
+                placeholder={activeSpec.keyPlaceholder}
+                value={activeCfg.apiKey}
+                onChange={(e) => handleInlineKeySave(e.target.value)}
+                className="flex-1 min-w-[140px] px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-xs font-mono text-[var(--ink)]"
+              />
+              <a
+                href={activeSpec.apiKeyUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="text-[11px] font-medium text-[var(--pine)] hover:underline inline-flex items-center gap-0.5 shrink-0"
+              >
+                去复制 Key <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+          )}
 
           <div ref={scrollRef} className="flex-1 overflow-y-auto p-5 space-y-4">
             {state.tutorMessages.map((msg) => (

@@ -23,7 +23,7 @@ export function createSeedState(): AppState {
       activeProvider: 'gemini',
       providerConfigs: createDefaultProviderConfigs(),
       geminiApiKey: '',
-      geminiModel: 'gemini-4-hydrogen',
+      geminiModel: 'gemini-3.5-flash',
       useWorkerProxy: false,
       customGlbName: '',
     },
@@ -836,7 +836,7 @@ export function createSeedState(): AppState {
         source: 'local-index',
         createdAt: now - 10 * 60 * 1000,
         content:
-          '你好！我是 **拾光 AI 助教**。\n\n当前默认处于 **离线智能检索模式**（无需 API Key 即可检索你的课程考点、公式库与错题本并生成冲刺策略）。\n\n若在「设置」中填入 **Gemini API Key** 或部署 Cloudflare Worker `/api/tutor` 代理，即可解锁 **Gemini 4 Hydrogen** 实时分步解题、错题深度复盘与「笔记一键转闪卡」。\n\n你可以试着点下面的快捷提问，或直接问我：`泰勒展开易错点`、`正定矩阵怎么判`、`帮我排今天复习计划`！',
+          '你好！我是 **拾光 AI 导师**。\n\n在上方选择任意大模型并填入 API Key（默认推荐 **`gemini-3.5-flash`**，也支持 **`gemini-3.8-flash`**、**`gemini-helium`**、**DeepSeek**、**智谱 GLM-4-Flash**、**GPT**、**Qwen**），即可**回答任意学科问题、分步推导题目并连续多轮追问**！\n\n未填 Key 时会暂以离线本地知识库检索兜底（只覆盖已录入的公式、考纲与错题）。',
       },
     ],
   };

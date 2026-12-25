@@ -21,6 +21,7 @@ import {
   callProviderChat,
   createDefaultProviderConfigs,
   detectProviderFromModel,
+  fetchAvailableGeminiModels,
 } from '../lib/aiProviders';
 
 interface SettingsModalProps {
@@ -47,6 +48,8 @@ export function SettingsModal({
   const [confirmReset, setConfirmReset] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [liveGeminiModels, setLiveGeminiModels] = useState<string[]>([]);
 
   useEffect(() => {
     if (!open) {
@@ -107,11 +110,12 @@ export function SettingsModal({
         activeSpec,
         activeCfg,
         '你是一个连通性测试助手，请只回复 OK。',
-        'ping',
+        [{ role: 'user', content: 'ping' }],
       );
+      const fbMsg = res.fellBackFrom ? `（原模型 ${res.fellBackFrom} 不可用，已自动回退至 ${res.usedModel}）` : '';
       setTestResult({
         ok: true,
-        text: `连接成功！${activeSpec.shortName}（${activeCfg.model}）响应耗时 ${res.latencyMs}ms`,
+        text: `连接成功！${activeSpec.shortName}（${res.usedModel}）响应耗时 ${res.latencyMs}ms ${fbMsg}`,
       });
     } catch (err) {
       setTestResult({
@@ -120,6 +124,26 @@ export function SettingsModal({
       });
     } finally {
       setTesting(false);
+    }
+  };
+
+  const handleFetchGeminiModels = async () => {
+    setLoadingModels(true);
+    setTestResult(null);
+    try {
+      const list = await fetchAvailableGeminiModels(activeCfg.apiKey);
+      setLiveGeminiModels(list);
+      setTestResult({
+        ok: true,
+        text: `已从你的 Gemini 账号拉取到 ${list.length} 个可用生成模型，点击下方标签即可切换！`,
+      });
+    } catch (err) {
+      setTestResult({
+        ok: false,
+        text: `拉取模型列表失败：${err instanceof Error ? err.message : '请检查 API Key'}`,
+      });
+    } finally {
+      setLoadingModels(false);
     }
   };
 
@@ -372,7 +396,10 @@ export function SettingsModal({
                   {/* Quick model chips */}
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-[11px] text-[var(--ink-subtle)] mr-1">推荐模型：</span>
-                    {activeSpec.suggestedModels.map((m) => (
+                    {(activeSpec.id === 'gemini' && liveGeminiModels.length > 0
+                      ? Array.from(new Set([...activeSpec.suggestedModels, ...liveGeminiModels.slice(0, 12)]))
+                      : activeSpec.suggestedModels
+                    ).map((m) => (
                       <button
                         key={m}
                         type="button"
@@ -383,7 +410,7 @@ export function SettingsModal({
                             : 'bg-[var(--surface)] text-[var(--ink-muted)] border-[var(--border)] hover:text-[var(--ink)]'
                         }`}
                       >
-                        {m}
+                        {activeSpec.modelLabels?.[m] ?? m}
                       </button>
                     ))}
                   </div>
@@ -430,15 +457,28 @@ export function SettingsModal({
                     >
                       查看 {activeSpec.shortName} 官方接口文档
                     </a>
-                    <button
-                      type="button"
-                      disabled={testing}
-                      onClick={handleTest}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] text-xs font-medium text-[var(--ink)] hover:bg-[var(--bg-soft)] cursor-pointer disabled:opacity-50"
-                    >
-                      {testing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                      测试连通性
-                    </button>
+                    <div className="flex items-center gap-2">
+                      {activeSpec.id === 'gemini' && (
+                        <button
+                          type="button"
+                          disabled={loadingModels || !activeCfg.apiKey.trim()}
+                          onClick={handleFetchGeminiModels}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs text-[var(--ink-muted)] hover:bg-[var(--bg-soft)] cursor-pointer disabled:opacity-45"
+                        >
+                          {loadingModels && <Loader2 className="w-3 h-3 animate-spin" />}
+                          拉取可用模型
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={testing}
+                        onClick={handleTest}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] text-xs font-medium text-[var(--ink)] hover:bg-[var(--bg-soft)] cursor-pointer disabled:opacity-50"
+                      >
+                        {testing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        测试连通性
+                      </button>
+                    </div>
                   </div>
 
                   {testResult && (

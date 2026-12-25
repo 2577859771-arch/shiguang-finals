@@ -9,6 +9,7 @@ export interface AiProviderSpec {
   defaultBaseUrl: string;
   defaultModel: string;
   suggestedModels: string[];
+  modelLabels?: Record<string, string>;
   apiKeyUrl: string;
   apiKeyUrlLabel: string;
   keyPlaceholder: string;
@@ -16,27 +17,45 @@ export interface AiProviderSpec {
   accentHex: string;
 }
 
+export interface ChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 export const AI_PROVIDERS: AiProviderSpec[] = [
   {
     id: 'gemini',
     name: 'Google Gemini',
     shortName: 'Gemini',
-    tagline: '长文本讲义理解与数学公式推导极强（含 Gemini 4 Hydrogen）',
+    tagline: '推荐默认使用 gemini-3.5-flash（稳定高速）；亦支持 3.8 Flash 与 Gemini Helium，长讲义推导强',
     protocol: 'gemini',
     defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    defaultModel: 'gemini-4-hydrogen',
-    suggestedModels: ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon', 'gemini-3.5-flash-lite'],
+    defaultModel: 'gemini-3.5-flash',
+    suggestedModels: [
+      'gemini-3.5-flash',
+      'gemini-3.8-flash',
+      'gemini-helium',
+      'gemini-3.5-flash-lite',
+      'gemini-4-hydrogen',
+    ],
+    modelLabels: {
+      'gemini-3.5-flash': 'gemini-3.5-flash（推荐）',
+      'gemini-3.8-flash': 'gemini-3.8-flash',
+      'gemini-helium': 'gemini-helium',
+      'gemini-3.5-flash-lite': 'gemini-3.5-flash-lite',
+      'gemini-4-hydrogen': 'gemini-4-hydrogen',
+    },
     apiKeyUrl: 'https://aistudio.google.com/app/api-keys',
     apiKeyUrlLabel: '前往 Google AI Studio 获取 Gemini Key',
     keyPlaceholder: 'AIza...',
     docsUrl: 'https://ai.google.dev/gemini-api/docs',
-    accentHex: '#1E4D40',
+    accentHex: '#1A473B',
   },
   {
     id: 'deepseek',
     name: 'DeepSeek 深度求索',
     shortName: 'DeepSeek',
-    tagline: '高性价比中文理工推理，DeepSeek-R1 擅长证明题与代码题',
+    tagline: '高性价比中文理工推理，deepseek-reasoner 擅长证明题与代码题',
     protocol: 'openai-compatible',
     defaultBaseUrl: 'https://api.deepseek.com/v1',
     defaultModel: 'deepseek-chat',
@@ -45,13 +64,13 @@ export const AI_PROVIDERS: AiProviderSpec[] = [
     apiKeyUrlLabel: '前往 DeepSeek 开放平台复制 Key',
     keyPlaceholder: 'sk-...',
     docsUrl: 'https://api-docs.deepseek.com/',
-    accentHex: '#3D5A73',
+    accentHex: '#335068',
   },
   {
     id: 'glm',
     name: '智谱清言 GLM',
     shortName: 'GLM',
-    tagline: '国内直连稳定，GLM-4-Flash 免费额度适合日常刷题答疑',
+    tagline: '国内直连稳定，glm-4-flash 提供免费额度，适合日常任意学科答疑',
     protocol: 'openai-compatible',
     defaultBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
     defaultModel: 'glm-4-flash',
@@ -60,7 +79,7 @@ export const AI_PROVIDERS: AiProviderSpec[] = [
     apiKeyUrlLabel: '前往智谱开放平台复制 API Key',
     keyPlaceholder: 'xxxxxx.xxxxxxxx',
     docsUrl: 'https://open.bigmodel.cn/dev/api',
-    accentHex: '#6D4C5B',
+    accentHex: '#654554',
   },
   {
     id: 'openai',
@@ -90,7 +109,7 @@ export const AI_PROVIDERS: AiProviderSpec[] = [
     apiKeyUrlLabel: '前往阿里云百炼获取 Qwen API Key',
     keyPlaceholder: 'sk-...',
     docsUrl: 'https://help.aliyun.com/zh/model-studio/',
-    accentHex: '#B0883B',
+    accentHex: '#A67E32',
   },
   {
     id: 'custom',
@@ -105,7 +124,7 @@ export const AI_PROVIDERS: AiProviderSpec[] = [
     apiKeyUrlLabel: '打开示例平台（硅基流动）获取 Key',
     keyPlaceholder: 'sk-...（本地 Ollama 可留空）',
     docsUrl: 'https://platform.openai.com/docs/api-reference/chat',
-    accentHex: '#C26B3A',
+    accentHex: '#B85F30',
   },
 ];
 
@@ -119,7 +138,7 @@ export const AI_PROVIDER_MAP: Record<AiProviderId, AiProviderSpec> = AI_PROVIDER
 
 export function createDefaultProviderConfigs(): Record<AiProviderId, ProviderConfig> {
   return {
-    gemini: { apiKey: '', model: 'gemini-4-hydrogen', baseUrl: AI_PROVIDER_MAP.gemini.defaultBaseUrl },
+    gemini: { apiKey: '', model: 'gemini-3.5-flash', baseUrl: AI_PROVIDER_MAP.gemini.defaultBaseUrl },
     deepseek: { apiKey: '', model: 'deepseek-chat', baseUrl: AI_PROVIDER_MAP.deepseek.defaultBaseUrl },
     glm: { apiKey: '', model: 'glm-4-flash', baseUrl: AI_PROVIDER_MAP.glm.defaultBaseUrl },
     openai: { apiKey: '', model: 'gpt-4.1-mini', baseUrl: AI_PROVIDER_MAP.openai.defaultBaseUrl },
@@ -154,47 +173,103 @@ export function detectProviderFromModel(modelName: string): AiProviderId | null 
   return null;
 }
 
+/**
+ * Queries Gemini /v1beta/models using the user's own API key so they can pick
+ * exact models available on their account/tier (e.g. 3.5-flash, 3.8-flash, helium).
+ */
+export async function fetchAvailableGeminiModels(apiKey: string): Promise<string[]> {
+  const key = apiKey.trim();
+  if (!key) throw new Error('请先填入 Gemini API Key');
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', {
+    headers: { 'x-goog-api-key': key },
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`HTTP ${res.status}: ${errText.slice(0, 140)}`);
+  }
+  const data = (await res.json()) as {
+    models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+  };
+  const ids = (data.models ?? [])
+    .filter((m) => (m.supportedGenerationMethods ?? []).includes('generateContent'))
+    .map((m) => (m.name ?? '').replace(/^models\//, ''))
+    .filter((id) => id.startsWith('gemini') && !id.includes('embedding') && !id.includes('imagen'));
+  return Array.from(new Set(ids)).sort((a, b) => b.localeCompare(a));
+}
+
+async function callGeminiOnce(
+  baseUrl: string,
+  model: string,
+  apiKey: string,
+  systemInstruction: string,
+  history: ChatTurn[],
+): Promise<string> {
+  const res = await fetch(
+    `${baseUrl}/models/${encodeURIComponent(model)}:generateContent`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemInstruction }] },
+        contents: history.map((turn) => ({
+          role: turn.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: turn.content }],
+        })),
+        generationConfig: { temperature: 0.55 },
+      }),
+    },
+  );
+  if (!res.ok) {
+    const errText = await res.text();
+    const err = new Error(`Gemini (${model}) HTTP ${res.status}: ${errText.slice(0, 220)}`);
+    (err as Error & { status?: number }).status = res.status;
+    throw err;
+  }
+  const data = (await res.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  };
+  const text =
+    data.candidates?.[0]?.content?.parts
+      ?.map((p) => p.text ?? '')
+      .join('')
+      .trim() || '';
+  if (!text) throw new Error(`Gemini (${model}) 返回了空内容`);
+  return text;
+}
+
 export async function callProviderChat(
   spec: AiProviderSpec,
   config: ProviderConfig,
   systemInstruction: string,
-  userPrompt: string,
-): Promise<{ text: string; latencyMs: number }> {
+  history: ChatTurn[],
+): Promise<{ text: string; latencyMs: number; usedModel: string; fellBackFrom?: string }> {
   const started = performance.now();
-  const model = (config.model || spec.defaultModel).trim();
+  const requestedModel = (config.model || spec.defaultModel).trim();
   const baseUrl = (config.baseUrl || spec.defaultBaseUrl).replace(/\/+$/, '');
   const apiKey = config.apiKey.trim();
+  const turns = history.length > 0 ? history : [{ role: 'user' as const, content: 'ping' }];
 
   if (spec.protocol === 'gemini') {
-    const res = await fetch(
-      `${baseUrl}/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-          generationConfig: { temperature: 0.45 },
-        }),
-      },
-    );
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`${spec.shortName} HTTP ${res.status}: ${errText.slice(0, 140)}`);
+    try {
+      const text = await callGeminiOnce(baseUrl, requestedModel, apiKey, systemInstruction, turns);
+      return { text, latencyMs: Math.round(performance.now() - started), usedModel: requestedModel };
+    } catch (err) {
+      const status = (err as Error & { status?: number }).status;
+      // Graceful auto-fallback if the selected Gemini model ID is unavailable (404/400)
+      if ((status === 404 || status === 400) && requestedModel !== 'gemini-3.5-flash') {
+        const text = await callGeminiOnce(baseUrl, 'gemini-3.5-flash', apiKey, systemInstruction, turns);
+        return {
+          text,
+          latencyMs: Math.round(performance.now() - started),
+          usedModel: 'gemini-3.5-flash',
+          fellBackFrom: requestedModel,
+        };
+      }
+      throw err;
     }
-    const data = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const text =
-      data.candidates?.[0]?.content?.parts
-        ?.map((p) => p.text ?? '')
-        .join('')
-        .trim() || '';
-    if (!text) throw new Error(`${spec.shortName} 返回空内容`);
-    return { text, latencyMs: Math.round(performance.now() - started) };
   }
 
   // OpenAI-compatible protocol (DeepSeek / GLM / OpenAI / Qwen / Custom)
@@ -206,23 +281,25 @@ export async function callProviderChat(
     method: 'POST',
     headers,
     body: JSON.stringify({
-      model,
-      temperature: 0.45,
+      model: requestedModel,
+      temperature: 0.55,
       messages: [
         { role: 'system', content: systemInstruction },
-        { role: 'user', content: userPrompt },
+        ...turns.map((t) => ({ role: t.role, content: t.content })),
       ],
     }),
   });
   if (!res.ok) {
     const errText = await res.text();
-    throw new Error(`${spec.shortName} HTTP ${res.status}: ${errText.slice(0, 140)}`);
+    throw new Error(`${spec.shortName} (${requestedModel}) HTTP ${res.status}: ${errText.slice(0, 220)}`);
   }
   const data = (await res.json()) as {
     choices?: Array<{ message?: { content?: string; reasoning_content?: string } }>;
   };
   const msg = data.choices?.[0]?.message;
-  const text = (msg?.content ?? '').trim();
-  if (!text) throw new Error(`${spec.shortName} 返回空内容`);
-  return { text, latencyMs: Math.round(performance.now() - started) };
+  const content = (msg?.content ?? '').trim();
+  const reasoning = (msg?.reasoning_content ?? '').trim();
+  const text = content || reasoning;
+  if (!text) throw new Error(`${spec.shortName} (${requestedModel}) 返回了空内容`);
+  return { text, latencyMs: Math.round(performance.now() - started), usedModel: requestedModel };
 }

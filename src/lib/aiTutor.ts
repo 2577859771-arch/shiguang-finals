@@ -1,11 +1,13 @@
-import { AppState, Flashcard, QuizQuestion } from '../types';
+import { AppState, Flashcard, QuizQuestion, TutorMessage } from '../types';
 import { getCourseMastery, getPriorityScore } from './storage';
 import { daysUntil } from './dates';
-import { callProviderChat, getActiveProviderConfig } from './aiProviders';
+import { callProviderChat, ChatTurn, getActiveProviderConfig } from './aiProviders';
+import { OPEN_STUDY_RESOURCES } from '../data/resources';
 
 export interface TutorReply {
   content: string;
   source: string;
+  isError?: boolean;
 }
 
 function buildSystemContext(state: AppState): string {
@@ -25,14 +27,27 @@ function buildSystemContext(state: AppState): string {
     .map((m) => `- [${m.cause}] ${m.prompt}（正确答案：${m.correctAnswer}）`)
     .join('\n');
 
-  return `你是「拾光研习 · Scholia」的大学生期末复习 AI 助教。
+  return `你是「拾光研习 · Scholia」的全能大学生期末备考 AI 导师。
+你能够回答**任何学科、任何问题**（数学、物理、计算机、英语、人文社科、编程、写作、复习策略、心理调适、生活通识等都可以）。
+如果学生问题与他的课程或错题相关，请优先结合他的进度给出针对性指导；如果是一般问题，请直接全面、准确、清晰地解答，不要局限于网站内已有词条。
+输出格式要求：使用清晰易读的中文与简洁 Markdown，数学公式使用 LaTeX（行内 $...$，独立公式 $$...$$）。
+
 学生档案：${studentName}${profileLine ? `（${profileLine}）` : ''}
-请用清晰、鼓励、严谨、结构化的中文回答；数学公式使用 LaTeX（行内 $...$，独立公式 $$...$$）。
-当前备考课程概况：
-${courseSummary}
+当前备考课程：
+${courseSummary || '（尚未录入课程）'}
 未攻克错题摘录：
-${unresolvedMistakes || '暂无未攻克错题'}
-回答尽量直击考点、给出易错陷阱和可立即执行的下一步练习。`;
+${unresolvedMistakes || '（暂无未攻克错题）'}`;
+}
+
+function buildConversationTurns(existing: TutorMessage[], latestQuestion: string): ChatTurn[] {
+  const realHistory = existing
+    .filter((m) => !m.id.startsWith('tm-1') && !m.content.startsWith('（调用失败'))
+    .slice(-10)
+    .map((m) => ({
+      role: m.role,
+      content: m.content,
+    }));
+  return [...realHistory, { role: 'user', content: latestQuestion }];
 }
 
 function localFallbackReply(question: string, state: AppState): TutorReply {
@@ -41,6 +56,12 @@ function localFallbackReply(question: string, state: AppState): TutorReply {
   // Plan request
   if (q.includes('计划') || q.includes('怎么排') || q.includes('优先级') || q.includes('先复习')) {
     const ranked = [...state.courses].sort((a, b) => getPriorityScore(b) - getPriorityScore(a));
+    if (ranked.length === 0) {
+      return {
+        source: 'local-index',
+        content: '你还没有添加考试科目。请先去「课程与考纲」添加科目和考试日期，我会按 `学分 × (100 - 掌握度) ÷ 距考天数` 自动生成今日优先级。',
+      };
+    }
     const lines = ranked.map((c, idx) => {
       const m = getCourseMastery(c);
       const d = daysUntil(c.examDate);
@@ -49,7 +70,7 @@ function localFallbackReply(question: string, state: AppState): TutorReply {
     });
     return {
       source: 'local-index',
-      content: `根据 \`学分 × (100 - 掌握度) ÷ 距考试天数\`，为你生成的 **今日动态冲刺优先级**：\n\n${lines.join('\n\n')}\n\n> 建议把最难的 **${ranked[0]?.shortName ?? '高数'}** 放在精力最好的前两个 50 分钟深度心流时段，睡前 20 分钟只刷 **SM-2 到期闪卡**。`,
+      content: `根据 \`学分 × (100 - 掌握度) ÷ 距考试天数\`，为你生成的 **今日动态冲刺优先级**：\n\n${lines.join('\n\n')}\n\n> 填入任意大模型 API Key（如 \`gemini-3.5-flash\` / \`glm-4-flash\` / \`deepseek-chat\`）即可获得按你时间表定制的任意学科逐题解答！`,
     };
   }
 
@@ -59,7 +80,7 @@ function localFallbackReply(question: string, state: AppState): TutorReply {
     if (open.length === 0) {
       return {
         source: 'local-index',
-        content: '太棒了！当前错题本没有未攻克题目，建议去「全真自测」抽一组随机题巩固手感。',
+        content: '当前错题本没有未攻克题目，建议去「全真自测」抽一组随机题巩固手感。',
       };
     }
     const items = open
@@ -75,100 +96,115 @@ function localFallbackReply(question: string, state: AppState): TutorReply {
     };
   }
 
-  // Search formulas & flashcards by domain terms + Chinese bigrams so full natural sentences match cleanly
-  const DOMAIN_TERMS = [
-    '泰勒', '展开', '极限', '等价无穷小', '无穷小', '洛必达', '中值定理', '罗尔', '拉格朗日',
-    '反常积分', '瑕积分', '点火', 'walli', '分部积分', '变限积分', '莱布尼茨', '微分方程',
-    '特解', '特征方程', '伴随矩阵', '伴随', '行列式', '正定', '特征值', '迹', '二次型',
-    '相似', '合同', '矩阵', '秩', '方程组', '基础解系', '二叉树', '叶子', 'avl', 'kmp',
-    '哈夫曼', '排序', '稳定', '快排', '堆排', '主定理', 'master', 'dijkstra', 'floyd',
-    'prim', 'kruskal', '复杂度', '图', '全概率', '贝叶斯', '指数分布', '泊松', '正态',
-    '均匀分布', '最大似然', 'mle', '方差', '协方差', '相关系数', '无记忆', '高斯定理',
-    '静电场', '电势', '法拉第', '电磁感应', '动生', '楞次', '刚体', '转动惯量', '平行轴',
-    '高数', '线代', '数据结构', '概率论', '大物', '物理',
-  ];
+  // Broad local keyword scoring across ALL local entities (formulas, flashcards, courses, chapters, quiz questions, resources)
+  const cleanQ = q.replace(/[？?！!，,。.、；;：:（）()“”"']/g, ' ');
+  const rawTokens = cleanQ.split(/\s+/).filter((t) => t.length >= 2);
+  // Extract 2-char Chinese n-grams so continuous sentences match chapters/notes/questions smoothly
+  const zhChunks = cleanQ.match(/[\u4e00-\u9fa5]{2,}/g) ?? [];
+  const bigrams: string[] = [];
+  for (const chunk of zhChunks) {
+    for (let i = 0; i < chunk.length - 1; i++) {
+      const bg = chunk.slice(i, i + 2);
+      if (!['什么', '怎么', '如何', '哪些', '一下', '可以', '请问', '帮我', '关于', '这个', '那个', '为什么', '是不是', '能否'].includes(bg)) {
+        bigrams.push(bg);
+      }
+    }
+  }
+  const tokens = Array.from(new Set([...rawTokens, ...bigrams])).slice(0, 18);
 
-  const matchedTerms = DOMAIN_TERMS.filter((term) => q.includes(term));
-  const rawTokens = question
-    .toLowerCase()
-    .replace(/[？?！!，,。.、；;：:（）()]/g, ' ')
-    .split(/\s+/)
-    .filter((t) => t.length >= 2);
-  const stopWords = new Set(['哪些', '什么', '怎么', '如何', '常见', '帮我', '一下', '可以', '请问', '易错点', '易错', '常考', '公式', '判定', '最快']);
-  const tokens = Array.from(new Set([...matchedTerms, ...rawTokens])).filter((t) => !stopWords.has(t));
-
-  const scoreItem = (hay: string) => {
-    let score = 0;
+  const scoreHay = (hay: string) => {
     const low = hay.toLowerCase();
-    for (const term of matchedTerms) {
-      if (low.includes(term)) score += 3;
-    }
-    for (const t of tokens) {
-      if (low.includes(t)) score += 1;
-    }
+    let score = 0;
+    for (const t of rawTokens) if (low.includes(t)) score += 4;
+    for (const b of bigrams) if (low.includes(b)) score += 1;
     return score;
   };
 
-  const matchedFormulas = state.formulas
-    .map((f) => ({
-      item: f,
-      score: scoreItem(`${f.title} ${f.category} ${f.mnemonic ?? ''} ${f.trap ?? ''} ${f.condition ?? ''}`),
-    }))
-    .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .map((x) => x.item);
+  const formulaHits = state.formulas
+    .map((f) => ({ f, s: scoreHay(`${f.title} ${f.category} ${f.mnemonic ?? ''} ${f.trap ?? ''} ${f.condition ?? ''}`) }))
+    .filter((x) => x.s >= 2)
+    .sort((a, b) => b.s - a.s)
+    .slice(0, 3);
 
-  const matchedCards = state.flashcards
-    .map((c) => ({
-      item: c,
-      score: scoreItem(`${c.chapterTitle} ${c.front} ${c.back} ${c.hint ?? ''}`),
-    }))
-    .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .map((x) => x.item);
+  const cardHits = state.flashcards
+    .map((c) => ({ c, s: scoreHay(`${c.chapterTitle} ${c.front} ${c.back} ${c.hint ?? ''}`) }))
+    .filter((x) => x.s >= 2)
+    .sort((a, b) => b.s - a.s)
+    .slice(0, 2);
 
-  if (matchedFormulas.length > 0 || matchedCards.length > 0) {
-    const parts: string[] = [];
-    if (matchedFormulas.length > 0) {
-      parts.push(
-        '**命中公式库：**\n' +
-          matchedFormulas
-            .slice(0, 3)
-            .map(
-              (f) =>
-                `• **${f.title}**（${f.category}）\n$$${f.latex}$$\n${f.trap ? `⚠ 易错：${f.trap}` : f.mnemonic ? `💡 口诀：${f.mnemonic}` : ''}`,
-            )
-            .join('\n\n'),
-      );
-    }
-    if (matchedCards.length > 0) {
-      parts.push(
-        '**命中闪卡：**\n' +
-          matchedCards
-            .slice(0, 2)
-            .map((c) => `• **问：** ${c.front}\n**答：** ${c.back}`)
-            .join('\n\n'),
-      );
-    }
+  const chapterHits = state.courses
+    .flatMap((course) =>
+      course.chapters.map((ch) => ({
+        course,
+        ch,
+        s: scoreHay(`${course.name} ${course.shortName} ${ch.title} ${ch.summary} ${ch.keyPoints.join(' ')} ${ch.notes}`),
+      })),
+    )
+    .filter((x) => x.s >= 2)
+    .sort((a, b) => b.s - a.s)
+    .slice(0, 2);
+
+  const resourceHits = OPEN_STUDY_RESOURCES
+    .map((r) => ({ r, s: scoreHay(`${r.title} ${r.category} ${r.description} ${r.highlights.join(' ')}`) }))
+    .filter((x) => x.s >= 2)
+    .sort((a, b) => b.s - a.s)
+    .slice(0, 2);
+
+  const parts: string[] = [];
+  if (formulaHits.length > 0) {
+    parts.push(
+      '**命中公式库：**\n' +
+        formulaHits
+          .map(
+            ({ f }) =>
+              `• **${f.title}**（${f.category}）\n$$${f.latex}$$\n${f.trap ? `⚠ 易错：${f.trap}` : f.mnemonic ? `💡 口诀：${f.mnemonic}` : ''}`,
+          )
+          .join('\n\n'),
+    );
+  }
+  if (chapterHits.length > 0) {
+    parts.push(
+      '**相关考纲与笔记：**\n' +
+        chapterHits
+          .map(({ course, ch }) => `• **${course.shortName} · ${ch.title}**：${ch.summary}${ch.notes ? `\n  笔记：${ch.notes}` : ''}`)
+          .join('\n'),
+    );
+  }
+  if (cardHits.length > 0) {
+    parts.push(
+      '**相关闪卡：**\n' +
+        cardHits.map(({ c }) => `• **问：** ${c.front}\n**答：** ${c.back}`).join('\n\n'),
+    );
+  }
+  if (resourceHits.length > 0) {
+    parts.push(
+      '**相关开源资料：**\n' +
+        resourceHits.map(({ r }) => `• **${r.title}**（${r.repo}）— ${r.description}`).join('\n'),
+    );
+  }
+
+  if (parts.length > 0) {
     return {
       source: 'local-index',
       content:
         parts.join('\n\n') +
-        '\n\n---\n*（当前为离线检索模式；在「设置」中填入 Gemini API Key 后可进行自由推导与定制出题。）*',
+        '\n\n---\n*（当前未连接实时大模型 API，以上为本地资料检索结果；在页面上方填入 **Gemini 3.5 Flash / DeepSeek / 智谱 GLM** 的 API Key 后，即可回答任何开放问题并支持多轮追问。）*',
     };
   }
 
+  const hintText = tokens.length > 0 ? `「${question}」` : '该问题';
   return {
     source: 'local-index',
-    content: `我在本地考纲、公式库与错题本中暂未直接命中 **“${question}”**。\n\n你可以：\n1. 尝试关键词：\`泰勒\`、\`伴随矩阵\`、\`正定\`、\`二叉树\`、\`排序\`、\`指数分布\`、\`高斯定理\`、\`错题\` 或 \`计划\`；\n2. 在「设置」中填入 \`Gemini API Key\`（或启用 Cloudflare Worker 代理 \`/api/tutor\`），即可直接由 **Gemini 4 Hydrogen** 分步推导解答！`,
+    content: `当前处于 **离线本地检索模式**（尚未填入大模型 API Key），本地笔记库中没有直接收录 ${hintText} 的条目。\n\n要让 AI 导师 **像 ChatGPT / Gemini 一样回答任意问题、分步推导题目并支持连续追问**，只需在上方选一个平台填入 API Key（仅存本机浏览器）：\n\n• **Google Gemini**：推荐 \`gemini-3.5-flash\`（稳定快速）、\`gemini-3.8-flash\` 或 \`gemini-helium\`\n• **智谱 GLM**：推荐 \`glm-4-flash\`（国内直连且有免费额度）\n• **DeepSeek / GPT / Qwen**：点上方按钮一键跳转对应官网复制 Key`,
   };
 }
 
 export async function askTutor(question: string, state: AppState): Promise<TutorReply> {
   const systemInstruction = buildSystemContext(state);
   const { spec, config } = getActiveProviderConfig(state.settings);
+  const history = buildConversationTurns(state.tutorMessages, question);
 
-  // 1. Prefer Cloudflare Worker proxy if explicitly enabled for Gemini
+  // 1. Cloudflare Worker proxy (optional server-side Gemini key)
   if (state.settings.useWorkerProxy && spec.id === 'gemini') {
     try {
       const res = await fetch('/api/tutor', {
@@ -177,21 +213,20 @@ export async function askTutor(question: string, state: AppState): Promise<Tutor
         body: JSON.stringify({
           prompt: question,
           systemInstruction,
-          model: config.model || spec.defaultModel,
+          model: config.model || 'gemini-3.5-flash',
         }),
       });
-      if (res.ok) {
-        const data = (await res.json()) as { text?: string };
-        if (data.text) {
-          return { content: data.text, source: 'worker-proxy' };
-        }
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
       }
-      throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { text?: string };
+      if (!data.text) throw new Error('Worker 返回空内容');
+      return { content: data.text, source: 'worker-proxy' };
     } catch (err) {
-      const fb = localFallbackReply(question, state);
       return {
-        source: 'local-index',
-        content: `（Cloudflare Worker \`/api/tutor\` 暂不可用：${err instanceof Error ? err.message : '网络错误'}，已自动切换至离线检索）\n\n${fb.content}`,
+        source: 'ERROR',
+        isError: true,
+        content: `Cloudflare Worker \`/api/tutor\` 调用失败：${err instanceof Error ? err.message : '网络错误'}。\n\n请检查 Worker 是否已部署并配置 \`GEMINI_API_KEY\`，或者关闭「优先使用 Worker 代理」改为直连模式。`,
       };
     }
   }
@@ -201,26 +236,30 @@ export async function askTutor(question: string, state: AppState): Promise<Tutor
     spec.id === 'custom' && (config.baseUrl ?? '').includes('localhost');
   if (config.apiKey.trim() || canCallWithoutKey) {
     try {
-      const result = await callProviderChat(spec, config, systemInstruction, question);
+      const result = await callProviderChat(spec, config, systemInstruction, history);
+      const fallbackNote = result.fellBackFrom
+        ? `\n\n---\n*（提示：你选择的 \`${result.fellBackFrom}\` 暂不可用，已自动切换至 \`${result.usedModel}\` 完成回答）*`
+        : '';
       return {
-        content: result.text,
-        source: `${spec.shortName.toUpperCase()} · ${config.model || spec.defaultModel}`,
+        content: result.text + fallbackNote,
+        source: `${spec.shortName.toUpperCase()} · ${result.usedModel}`,
       };
     } catch (err) {
-      const fb = localFallbackReply(question, state);
+      const msg = err instanceof Error ? err.message : '未知错误';
       return {
-        source: 'local-index',
-        content: `（${spec.name} 调用失败：${err instanceof Error ? err.message : '未知错误'}；提示：请检查 Key、模型 ID、网络或跨域 CORS 限制，已自动切换回离线检索）\n\n${fb.content}`,
+        source: 'ERROR',
+        isError: true,
+        content: `**${spec.name} 调用失败**\n\n错误信息：\`${msg}\`\n\n排查建议：\n1. 若提示 **404 / Model not found**：建议切换为 **\`gemini-3.5-flash\`**（或在「设置 → 拉取可用模型」查看你账号支持的模型）；\n2. 若提示 **401 / 403**：请检查 API Key 是否复制完整、是否有余额或地区访问权限；\n3. 若提示 **Failed to fetch**：可能是浏览器跨域 (CORS) 或网络限制，可改用支持浏览器直连的 **Gemini 3.5 Flash / 智谱 GLM-4-Flash**。`,
       };
     }
   }
 
+  // 3. Honest offline knowledge-base lookup when no key is configured yet
   return localFallbackReply(question, state);
 }
 
 /**
- * Offline deterministic note-to-flashcard / note-to-quiz parser so users can paste
- * Q/A lines or Markdown bullets even WITHOUT an API key.
+ * Offline deterministic note-to-flashcard parser for Q/A lines.
  */
 export function parseNotesToFlashcards(
   raw: string,

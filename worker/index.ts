@@ -12,7 +12,7 @@ interface TutorRequestBody {
   model?: string;
 }
 
-const DEFAULT_MODEL = 'gemini-4-hydrogen';
+const DEFAULT_MODEL = 'gemini-3.5-flash';
 
 export default {
   async fetch(request: Request, env: { ASSETS: Fetcher; GEMINI_API_KEY?: string }): Promise<Response> {

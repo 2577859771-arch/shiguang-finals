@@ -433,6 +433,22 @@ export default function App() {
   const handleAddTutorMessage = (msg: TutorMessage) =>
     setState((s) => ({ ...s, tutorMessages: [...s.tutorMessages, msg] }));
 
+  const handleClearTutorMessages = () => {
+    setState((s) => ({
+      ...s,
+      tutorMessages: [
+        {
+          id: `tm-reset-${Date.now()}`,
+          role: 'assistant',
+          source: 'local-index',
+          createdAt: Date.now(),
+          content: '对话已清空，可以开始新的提问或连续追问任意学科问题。',
+        },
+      ],
+    }));
+    showToast('已清空对话');
+  };
+
   const handleImportJson = async (file: File) => {
     try {
       const text = await file.text();
@@ -759,6 +775,7 @@ export default function App() {
                 <TutorPage
                   state={state}
                   onAddMessage={handleAddTutorMessage}
+                  onClearMessages={handleClearTutorMessages}
                   onAddFlashcards={handleAddCards}
                   onUpdateSettings={updateSettings}
                   onOpenSettings={() => setSettingsOpen(true)}

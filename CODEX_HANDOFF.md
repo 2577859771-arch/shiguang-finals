@@ -21,8 +21,8 @@
 │   │   ├── seed.ts               # 5 门预置期末课程、闪卡、真题、错题、公式与默认档案
 │   │   └── resources.ts          # 12 个经 GitHub CLI 核验的高星开源学习仓库
 │   ├── lib/
-│   │   ├── aiProviders.ts        # 多模型注册表（Gemini/DeepSeek/GLM/GPT/Qwen/自定义）与直连请求
-│   │   ├── aiTutor.ts            # 多模型统一调度、Cloudflare Worker 代理与离线中文关键词检索
+│   │   ├── aiProviders.ts        # 多模型注册表（Gemini 3.5/3.8/Helium、DeepSeek、GLM、GPT、Qwen、自定义）、多轮请求、404 自动回退与可用模型拉取
+│   │   ├── aiTutor.ts            # 多模型多轮上下文调度、Cloudflare Worker 代理与全库中文检索
 │   │   ├── fileVault.ts          # 浏览器 IndexedDB 文件存取（PDF/PPTX/图片/MD/TXT）
 │   │   ├── resourceMatcher.ts    # 按考试科目 + 学校/专业智能匹配资料 & 实时 GitHub 检索
 │   │   ├── sm2.ts                # SM-2 间隔重复算法实现
