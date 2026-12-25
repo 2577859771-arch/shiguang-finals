@@ -836,7 +836,7 @@ export function createSeedState(): AppState {
         source: 'local-index',
         createdAt: now - 10 * 60 * 1000,
         content:
-          '你好！我是 **拾光 AI 导师**。\n\n在上方选择任意大模型并填入 API Key（默认推荐 **`gemini-3.5-flash`**，也支持 **`gemini-3.8-flash`**、**`gemini-helium`**、**DeepSeek**、**智谱 GLM-4-Flash**、**GPT**、**Qwen**），即可**回答任意学科问题、分步推导题目并连续多轮追问**！\n\n未填 Key 时会暂以离线本地知识库检索兜底（只覆盖已录入的公式、考纲与错题）。',
+          '你好！我是 **拾光 AI 导师**。\n\n已内置 2026 最新旗舰模型阵容：\n• **Google Gemini**：`gemini-3.5-flash`（推荐稳连）、`gemini-3.8-flash`、`gemini-helium`、`gemini-4-neon`、`gemini-4-carbon`\n• **DeepSeek**：`deepseek-v4-pro`、`deepseek-flash`\n• **智谱 GLM**：`glm-5.4`、`glm-5.3`、`glm-5.3-flash`\n• **OpenAI GPT**：`gpt-6.3-astra`、`gpt-6.2-sol`、`gpt-6-luna`\n• **通义千问 Qwen**：`qwen4-max`、`qwen3.8-max`、`qwen3.7-plus`\n\n填入任意平台 API Key 后即可**回答任何学科问题并支持多轮连续追问**（也支持在「设置」中一键**拉取可用模型**）。',
       },
     ],
   };

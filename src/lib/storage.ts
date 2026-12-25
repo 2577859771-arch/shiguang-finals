@@ -1,7 +1,7 @@
 import { AppState, Course } from '../types';
 import { MASTERY_META } from './colors';
 import { daysUntil } from './dates';
-import { createDefaultProviderConfigs } from './aiProviders';
+import { createDefaultProviderConfigs, isStaticOnlyHost } from './aiProviders';
 
 const STORAGE_KEY = 'shiguang-finals-state-v1';
 
@@ -24,14 +24,31 @@ export function loadAppState(fallback: AppState): AppState {
       };
     }
 
-    // Migrate legacy broken default model 'gemini-4-hydrogen' cleanly to 'gemini-3.5-flash'
-    if (mergedProviders.gemini.model === 'gemini-4-hydrogen') {
-      mergedProviders.gemini = { ...mergedProviders.gemini, model: 'gemini-3.5-flash' };
+    // Migrate legacy default model IDs to latest flagship models cleanly
+    const legacyMigrations: Array<[keyof typeof mergedProviders, string, string]> = [
+      ['gemini', 'gemini-4-hydrogen', 'gemini-3.5-flash'],
+      ['deepseek', 'deepseek-chat', 'deepseek-v4-pro'],
+      ['glm', 'glm-4-flash', 'glm-5.4'],
+      ['openai', 'gpt-4.1-mini', 'gpt-6.2-sol'],
+      ['qwen', 'qwen-plus', 'qwen4-max'],
+    ];
+    for (const [pid, oldId, newId] of legacyMigrations) {
+      if (mergedProviders[pid].model === oldId) {
+        mergedProviders[pid] = { ...mergedProviders[pid], model: newId };
+      }
+    }
+    if (mergedProviders.deepseek.baseUrl === 'https://api.deepseek.com/v1') {
+      mergedProviders.deepseek = { ...mergedProviders.deepseek, baseUrl: 'https://api.deepseek.com' };
     }
     const migratedGeminiModel =
       parsed.settings?.geminiModel === 'gemini-4-hydrogen'
         ? 'gemini-3.5-flash'
         : parsed.settings?.geminiModel || mergedProviders.gemini.model;
+
+    // Auto-disable Worker proxy on static-only hosts (GitHub Pages / localhost) to prevent HTTP 405
+    const safeUseWorkerProxy = isStaticOnlyHost()
+      ? false
+      : Boolean(parsed.settings?.useWorkerProxy);
 
     return {
       ...fallback,
@@ -45,6 +62,7 @@ export function loadAppState(fallback: AppState): AppState {
       settings: {
         ...fallback.settings,
         ...(parsed.settings ?? {}),
+        useWorkerProxy: safeUseWorkerProxy,
         geminiModel: migratedGeminiModel,
         activeProvider: parsed.settings?.activeProvider ?? fallback.settings.activeProvider,
         providerConfigs: mergedProviders,

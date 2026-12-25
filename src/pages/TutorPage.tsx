@@ -12,7 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { AiProviderId, AppSettings, AppState, Flashcard, TutorMessage } from '../types';
-import { AI_PROVIDERS, createDefaultProviderConfigs, getActiveProviderConfig } from '../lib/aiProviders';
+import { AI_PROVIDERS, createDefaultProviderConfigs, getActiveProviderConfig, isStaticOnlyHost } from '../lib/aiProviders';
 import { askTutor, buildNotePromptForExternalAI, parseNotesToFlashcards } from '../lib/aiTutor';
 import { MathText } from '../components/MathText';
 
@@ -52,8 +52,8 @@ export function TutorPage({
   const { spec: activeSpec, config: activeCfg } = getActiveProviderConfig(state.settings);
   const providerConfigs = state.settings.providerConfigs ?? createDefaultProviderConfigs();
   const isLiveMode = Boolean(
-    (state.settings.useWorkerProxy && activeSpec.id === 'gemini') ||
-      activeCfg.apiKey.trim(),
+    activeCfg.apiKey.trim() ||
+      (state.settings.useWorkerProxy && activeSpec.id === 'gemini' && !isStaticOnlyHost()),
   );
 
   const handleInlineKeySave = (keyVal: string) => {

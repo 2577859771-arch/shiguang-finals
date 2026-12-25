@@ -21,7 +21,8 @@ import {
   callProviderChat,
   createDefaultProviderConfigs,
   detectProviderFromModel,
-  fetchAvailableGeminiModels,
+  fetchAvailableModels,
+  isStaticOnlyHost,
 } from '../lib/aiProviders';
 
 interface SettingsModalProps {
@@ -49,7 +50,8 @@ export function SettingsModal({
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [loadingModels, setLoadingModels] = useState(false);
-  const [liveGeminiModels, setLiveGeminiModels] = useState<string[]>([]);
+  const [liveModelsByProvider, setLiveModelsByProvider] = useState<Partial<Record<AiProviderId, string[]>>>({});
+  const staticHost = isStaticOnlyHost();
 
   useEffect(() => {
     if (!open) {
@@ -127,20 +129,20 @@ export function SettingsModal({
     }
   };
 
-  const handleFetchGeminiModels = async () => {
+  const handleFetchModels = async () => {
     setLoadingModels(true);
     setTestResult(null);
     try {
-      const list = await fetchAvailableGeminiModels(activeCfg.apiKey);
-      setLiveGeminiModels(list);
+      const list = await fetchAvailableModels(activeSpec, activeCfg);
+      setLiveModelsByProvider((prev) => ({ ...prev, [activeSpec.id]: list }));
       setTestResult({
         ok: true,
-        text: `已从你的 Gemini 账号拉取到 ${list.length} 个可用生成模型，点击下方标签即可切换！`,
+        text: `已从 ${activeSpec.shortName} 账号拉取到 ${list.length} 个可用模型，点击下方标签即可切换！`,
       });
     } catch (err) {
       setTestResult({
         ok: false,
-        text: `拉取模型列表失败：${err instanceof Error ? err.message : '请检查 API Key'}`,
+        text: `拉取模型列表失败：${err instanceof Error ? err.message : '请检查 API Key 或跨域设置'}`,
       });
     } finally {
       setLoadingModels(false);
@@ -396,8 +398,13 @@ export function SettingsModal({
                   {/* Quick model chips */}
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-[11px] text-[var(--ink-subtle)] mr-1">推荐模型：</span>
-                    {(activeSpec.id === 'gemini' && liveGeminiModels.length > 0
-                      ? Array.from(new Set([...activeSpec.suggestedModels, ...liveGeminiModels.slice(0, 12)]))
+                    {(liveModelsByProvider[activeSpec.id]?.length
+                      ? Array.from(
+                          new Set([
+                            ...activeSpec.suggestedModels,
+                            ...(liveModelsByProvider[activeSpec.id] ?? []).slice(0, 14),
+                          ]),
+                        )
                       : activeSpec.suggestedModels
                     ).map((m) => (
                       <button
@@ -430,22 +437,31 @@ export function SettingsModal({
                   )}
 
                   {activeSpec.id === 'gemini' && (
-                    <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
-                      <div>
-                        <div className="text-xs font-medium text-[var(--ink)]">
-                          优先使用 Cloudflare Worker 代理 `/api/tutor`
-                        </div>
-                        <div className="text-[11px] text-[var(--ink-subtle)]">
-                          部署至 Cloudflare Workers 并配置 secret 后，可不在浏览器暴露 Key
-                        </div>
+                    staticHost ? (
+                      <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[var(--pine-soft)]/60 border border-[var(--pine)]/25 text-[11px] text-[var(--pine)]">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          当前站点运行在静态托管环境（GitHub Pages / 本地预览），已自动启用<strong>浏览器直连模式</strong>（不会再请求 `/api/tutor` 导致 405）。
+                        </span>
                       </div>
-                      <input
-                        type="checkbox"
-                        checked={settings.useWorkerProxy}
-                        onChange={(e) => onUpdateSettings({ useWorkerProxy: e.target.checked })}
-                        className="w-4 h-4 accent-[var(--pine)] cursor-pointer"
-                      />
-                    </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
+                        <div>
+                          <div className="text-xs font-medium text-[var(--ink)]">
+                            优先使用 Cloudflare Worker 代理 `/api/tutor`
+                          </div>
+                          <div className="text-[11px] text-[var(--ink-subtle)]">
+                            仅在未填写本机 API Key 且部署到 Cloudflare Workers 时启用
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={settings.useWorkerProxy}
+                          onChange={(e) => onUpdateSettings({ useWorkerProxy: e.target.checked })}
+                          className="w-4 h-4 accent-[var(--pine)] cursor-pointer"
+                        />
+                      </div>
+                    )
                   )}
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -458,17 +474,15 @@ export function SettingsModal({
                       查看 {activeSpec.shortName} 官方接口文档
                     </a>
                     <div className="flex items-center gap-2">
-                      {activeSpec.id === 'gemini' && (
-                        <button
-                          type="button"
-                          disabled={loadingModels || !activeCfg.apiKey.trim()}
-                          onClick={handleFetchGeminiModels}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs text-[var(--ink-muted)] hover:bg-[var(--bg-soft)] cursor-pointer disabled:opacity-45"
-                        >
-                          {loadingModels && <Loader2 className="w-3 h-3 animate-spin" />}
-                          拉取可用模型
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        disabled={loadingModels || (!activeCfg.apiKey.trim() && !(activeSpec.id === 'custom' && (activeCfg.baseUrl ?? '').includes('localhost')))}
+                        onClick={handleFetchModels}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs text-[var(--ink-muted)] hover:bg-[var(--bg-soft)] cursor-pointer disabled:opacity-45"
+                      >
+                        {loadingModels && <Loader2 className="w-3 h-3 animate-spin" />}
+                        拉取可用模型
+                      </button>
                       <button
                         type="button"
                         disabled={testing}

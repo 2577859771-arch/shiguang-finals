@@ -1,7 +1,7 @@
 import { AppState, Flashcard, QuizQuestion, TutorMessage } from '../types';
 import { getCourseMastery, getPriorityScore } from './storage';
 import { daysUntil } from './dates';
-import { callProviderChat, ChatTurn, getActiveProviderConfig } from './aiProviders';
+import { callProviderChat, ChatTurn, getActiveProviderConfig, isStaticOnlyHost } from './aiProviders';
 import { OPEN_STUDY_RESOURCES } from '../data/resources';
 
 export interface TutorReply {
@@ -203,9 +203,34 @@ export async function askTutor(question: string, state: AppState): Promise<Tutor
   const systemInstruction = buildSystemContext(state);
   const { spec, config } = getActiveProviderConfig(state.settings);
   const history = buildConversationTurns(state.tutorMessages, question);
+  const hasLocalKey = Boolean(config.apiKey.trim());
+  const canCallWithoutKey =
+    spec.id === 'custom' && (config.baseUrl ?? '').includes('localhost');
 
-  // 1. Cloudflare Worker proxy (optional server-side Gemini key)
-  if (state.settings.useWorkerProxy && spec.id === 'gemini') {
+  // 1. Always prefer live direct browser call when user has provided their own API Key!
+  // This prevents stale `useWorkerProxy: true` from throwing HTTP 405 on static GitHub Pages.
+  if (hasLocalKey || canCallWithoutKey) {
+    try {
+      const result = await callProviderChat(spec, config, systemInstruction, history);
+      const fallbackNote = result.fellBackFrom
+        ? `\n\n---\n*（提示：你选择的 \`${result.fellBackFrom}\` 暂不可用，已自动切换至 \`${result.usedModel}\` 完成回答）*`
+        : '';
+      return {
+        content: result.text + fallbackNote,
+        source: `${spec.shortName.toUpperCase()} · ${result.usedModel}`,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '未知错误';
+      return {
+        source: 'ERROR',
+        isError: true,
+        content: `**${spec.name} 调用失败**\n\n错误信息：\`${msg}\`\n\n排查建议：\n1. 若提示 **404 / Model not found**：点「设置 → 拉取可用模型」查看你账号实际开通的最新模型 ID，或切换至 \`gemini-3.5-flash\`；\n2. 若提示 **401 / 403**：请检查 API Key 是否复制完整、是否有余额；\n3. 若提示 **Failed to fetch**：可能是浏览器跨域 (CORS) 或网络限制，可改用支持直连的 **Gemini 3.5 Flash / 智谱 GLM-5.3-Flash**。`,
+      };
+    }
+  }
+
+  // 2. Only try Cloudflare Worker proxy when there is NO local key AND host is not static-only (*.github.io / localhost)
+  if (state.settings.useWorkerProxy && spec.id === 'gemini' && !isStaticOnlyHost()) {
     try {
       const res = await fetch('/api/tutor', {
         method: 'POST',
@@ -226,30 +251,7 @@ export async function askTutor(question: string, state: AppState): Promise<Tutor
       return {
         source: 'ERROR',
         isError: true,
-        content: `Cloudflare Worker \`/api/tutor\` 调用失败：${err instanceof Error ? err.message : '网络错误'}。\n\n请检查 Worker 是否已部署并配置 \`GEMINI_API_KEY\`，或者关闭「优先使用 Worker 代理」改为直连模式。`,
-      };
-    }
-  }
-
-  // 2. Live multi-provider call (Gemini / DeepSeek / GLM / OpenAI / Qwen / Custom)
-  const canCallWithoutKey =
-    spec.id === 'custom' && (config.baseUrl ?? '').includes('localhost');
-  if (config.apiKey.trim() || canCallWithoutKey) {
-    try {
-      const result = await callProviderChat(spec, config, systemInstruction, history);
-      const fallbackNote = result.fellBackFrom
-        ? `\n\n---\n*（提示：你选择的 \`${result.fellBackFrom}\` 暂不可用，已自动切换至 \`${result.usedModel}\` 完成回答）*`
-        : '';
-      return {
-        content: result.text + fallbackNote,
-        source: `${spec.shortName.toUpperCase()} · ${result.usedModel}`,
-      };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : '未知错误';
-      return {
-        source: 'ERROR',
-        isError: true,
-        content: `**${spec.name} 调用失败**\n\n错误信息：\`${msg}\`\n\n排查建议：\n1. 若提示 **404 / Model not found**：建议切换为 **\`gemini-3.5-flash\`**（或在「设置 → 拉取可用模型」查看你账号支持的模型）；\n2. 若提示 **401 / 403**：请检查 API Key 是否复制完整、是否有余额或地区访问权限；\n3. 若提示 **Failed to fetch**：可能是浏览器跨域 (CORS) 或网络限制，可改用支持浏览器直连的 **Gemini 3.5 Flash / 智谱 GLM-4-Flash**。`,
+        content: `Cloudflare Worker \`/api/tutor\` 调用失败：${err instanceof Error ? err.message : '网络错误'}。\n\n请检查 Worker 是否已部署并配置 \`GEMINI_API_KEY\`，或者直接粘贴 API Key 走直连模式。`,
       };
     }
   }
