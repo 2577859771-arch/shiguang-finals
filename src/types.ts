@@ -12,6 +12,27 @@ export type ChapterMastery = 'unstarted' | 'learning' | 'review' | 'mastered';
 
 export type CourseColorKey = 'pine' | 'amber' | 'slate' | 'brass' | 'plum';
 
+export type AiProviderId = 'gemini' | 'deepseek' | 'glm' | 'openai' | 'qwen' | 'custom';
+
+export interface ProviderConfig {
+  apiKey: string;
+  model: string;
+  baseUrl?: string;
+}
+
+export type MaterialKind = 'past-paper' | 'slides' | 'syllabus' | 'notes' | 'mistake-photo' | 'other';
+
+export interface UploadedMaterialMeta {
+  id: string;
+  courseId: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  kind: MaterialKind;
+  note: string;
+  uploadedAt: number;
+}
+
 export interface Chapter {
   id: string;
   title: string;
@@ -121,15 +142,21 @@ export interface TutorMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
-  source?: 'gemini-live' | 'worker-proxy' | 'local-index';
+  source?: string; // e.g. 'gemini-live', 'deepseek-live', 'worker-proxy', 'local-index'
   createdAt: number;
 }
 
 export interface AppSettings {
   theme: 'light' | 'dark';
   studentName: string;
+  school: string;
+  major: string;
+  grade: string;
   semesterLabel: string;
   dailyGoalMinutes: number;
+  activeProvider: AiProviderId;
+  providerConfigs: Record<AiProviderId, ProviderConfig>;
+  // legacy compatibility fields (migrated cleanly into providerConfigs.gemini)
   geminiApiKey: string;
   geminiModel: string;
   useWorkerProxy: boolean;
@@ -146,6 +173,7 @@ export interface AppState {
   focusSessions: FocusSession[];
   tutorMessages: TutorMessage[];
   savedResourceIds: string[];
+  uploadedMaterials: UploadedMaterialMeta[];
   settings: AppSettings;
   streakDays: number;
   lastActiveDate: string;

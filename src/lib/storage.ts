@@ -1,6 +1,7 @@
 import { AppState, Course } from '../types';
 import { MASTERY_META } from './colors';
 import { daysUntil } from './dates';
+import { createDefaultProviderConfigs } from './aiProviders';
 
 const STORAGE_KEY = 'shiguang-finals-state-v1';
 
@@ -9,15 +10,34 @@ export function loadAppState(fallback: AppState): AppState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<AppState>;
+    const defaults = createDefaultProviderConfigs();
+    const mergedProviders = {
+      ...defaults,
+      ...(parsed.settings?.providerConfigs ?? {}),
+    };
+    // Migrate legacy single gemini key into providerConfigs.gemini seamlessly
+    if (parsed.settings?.geminiApiKey && !mergedProviders.gemini.apiKey) {
+      mergedProviders.gemini = {
+        ...mergedProviders.gemini,
+        apiKey: parsed.settings.geminiApiKey,
+        model: parsed.settings.geminiModel || mergedProviders.gemini.model,
+      };
+    }
+
     return {
       ...fallback,
       ...parsed,
       savedResourceIds: Array.isArray(parsed.savedResourceIds)
         ? parsed.savedResourceIds
         : fallback.savedResourceIds,
+      uploadedMaterials: Array.isArray(parsed.uploadedMaterials)
+        ? parsed.uploadedMaterials
+        : [],
       settings: {
         ...fallback.settings,
         ...(parsed.settings ?? {}),
+        activeProvider: parsed.settings?.activeProvider ?? fallback.settings.activeProvider,
+        providerConfigs: mergedProviders,
       },
     };
   } catch {
@@ -60,10 +80,19 @@ export function getPriorityScore(course: Course): number {
 }
 
 export function exportStateJson(state: AppState): void {
-  // Never export raw Gemini API key to backup file for safety
+  // Never export raw API keys to backup JSON files
+  const cleanedProviders = { ...state.settings.providerConfigs };
+  (Object.keys(cleanedProviders) as Array<keyof typeof cleanedProviders>).forEach((k) => {
+    cleanedProviders[k] = { ...cleanedProviders[k], apiKey: '' };
+  });
+
   const sanitized: AppState = {
     ...state,
-    settings: { ...state.settings, geminiApiKey: '' },
+    settings: {
+      ...state.settings,
+      geminiApiKey: '',
+      providerConfigs: cleanedProviders,
+    },
   };
   const blob = new Blob([JSON.stringify(sanitized, null, 2)], {
     type: 'application/json',

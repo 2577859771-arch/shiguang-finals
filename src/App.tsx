@@ -25,9 +25,11 @@ import {
   MistakeRecord,
   NavTab,
   TutorMessage,
+  UploadedMaterialMeta,
 } from './types';
 import { createSeedState } from './data/seed';
 import { exportStateJson, loadAppState, saveAppState } from './lib/storage';
+import { parseNotesToFlashcards } from './lib/aiTutor';
 import { applySm2, isCardDue, ReviewRating } from './lib/sm2';
 import { todayISO } from './lib/dates';
 import { OverviewPage } from './pages/OverviewPage';
@@ -55,6 +57,7 @@ export default function App() {
   const [state, setState] = useState<AppState>(() => loadAppState(createSeedState()));
   const [tab, setTab] = useState<NavTab>('overview');
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
+  const [resourceFocusCourseId, setResourceFocusCourseId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
@@ -197,12 +200,75 @@ export default function App() {
 
   const handleUpdateCourse = (
     courseId: string,
-    patch: Partial<Pick<Course, 'examDate' | 'examTime' | 'location' | 'targetScore' | 'overviewNote'>>,
+    patch: Partial<Omit<Course, 'id' | 'chapters'>>,
   ) => {
     setState((s) => ({
       ...s,
       courses: s.courses.map((c) => (c.id === courseId ? { ...c, ...patch } : c)),
     }));
+  };
+
+  const handleMoveCourse = (courseId: string, direction: 'up' | 'down') => {
+    setState((s) => {
+      const idx = s.courses.findIndex((c) => c.id === courseId);
+      if (idx === -1) return s;
+      const target = direction === 'up' ? idx - 1 : idx + 1;
+      if (target < 0 || target >= s.courses.length) return s;
+      const copy = [...s.courses];
+      const [moved] = copy.splice(idx, 1);
+      copy.splice(target, 0, moved);
+      return { ...s, courses: copy };
+    });
+  };
+
+  const handleDeleteChapter = (courseId: string, chapterId: string) => {
+    setState((s) => ({
+      ...s,
+      courses: s.courses.map((c) =>
+        c.id !== courseId ? c : { ...c, chapters: c.chapters.filter((ch) => ch.id !== chapterId) },
+      ),
+    }));
+    showToast('已删除章节');
+  };
+
+  const handleAddMaterial = (meta: UploadedMaterialMeta) => {
+    setState((s) => ({
+      ...s,
+      uploadedMaterials: [meta, ...(s.uploadedMaterials ?? [])],
+    }));
+    showToast(`已保存文件「${meta.name}」`);
+  };
+
+  const handleUpdateMaterialNote = (id: string, note: string) => {
+    setState((s) => ({
+      ...s,
+      uploadedMaterials: (s.uploadedMaterials ?? []).map((m) =>
+        m.id === id ? { ...m, note } : m,
+      ),
+    }));
+  };
+
+  const handleDeleteMaterial = (id: string) => {
+    setState((s) => ({
+      ...s,
+      uploadedMaterials: (s.uploadedMaterials ?? []).filter((m) => m.id !== id),
+    }));
+    showToast('文件已移除');
+  };
+
+  const handleExtractTextToFlashcards = (courseId: string, text: string, title: string) => {
+    const cards = parseNotesToFlashcards(text, courseId, title);
+    if (cards.length === 0) {
+      showToast('未识别出「问题：答案」格式行，可在笔记工坊手动调整');
+      return;
+    }
+    setState((s) => ({ ...s, flashcards: [...cards, ...s.flashcards] }));
+    showToast(`已从「${title}」提取导入 ${cards.length} 张闪卡`);
+  };
+
+  const handleFindResourcesForCourse = (courseId: string) => {
+    setResourceFocusCourseId(courseId);
+    setTab('resources');
   };
 
   const handleToggleSaveResource = (id: string) => {
@@ -374,7 +440,18 @@ export default function App() {
       if (!Array.isArray(parsed.courses)) throw new Error('格式无效');
       setState((prev) => ({
         ...parsed,
-        settings: { ...prev.settings, ...parsed.settings, geminiApiKey: prev.settings.geminiApiKey },
+        savedResourceIds: Array.isArray(parsed.savedResourceIds)
+          ? parsed.savedResourceIds
+          : prev.savedResourceIds,
+        uploadedMaterials: Array.isArray(parsed.uploadedMaterials)
+          ? parsed.uploadedMaterials
+          : prev.uploadedMaterials,
+        settings: {
+          ...prev.settings,
+          ...parsed.settings,
+          geminiApiKey: prev.settings.geminiApiKey,
+          providerConfigs: prev.settings.providerConfigs,
+        },
       }));
       showToast('备份已成功导入恢复');
     } catch {
@@ -478,7 +555,19 @@ export default function App() {
         </div>
 
         {/* Footer actions */}
-        <div className="space-y-2 pt-4 border-t border-[var(--border)]">
+        <div className="space-y-2.5 pt-4 border-t border-[var(--border)]">
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="w-full p-2.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-left hover:border-[var(--border-strong)] transition-colors cursor-pointer"
+          >
+            <div className="text-xs font-semibold text-[var(--ink)] truncate">
+              {state.settings.studentName} · {state.settings.grade}
+            </div>
+            <div className="text-[10.5px] text-[var(--ink-subtle)] truncate mt-0.5">
+              {state.settings.school} · {state.settings.major}
+            </div>
+          </button>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -577,19 +666,28 @@ export default function App() {
                     updateSettings({ customGlbName: name });
                     showToast(`已登记 3D 模型槽位：${name}`);
                   }}
+                  onOpenSettings={() => setSettingsOpen(true)}
                 />
               )}
               {tab === 'courses' && (
                 <CoursesPage
                   courses={state.courses}
                   selectedCourseId={selectedCourseId}
+                  materials={state.uploadedMaterials ?? []}
                   onSelectCourse={setSelectedCourseId}
                   onAddCourse={handleAddCourse}
                   onUpdateCourse={handleUpdateCourse}
+                  onMoveCourse={handleMoveCourse}
                   onDeleteCourse={handleDeleteCourse}
                   onUpdateChapterMastery={handleUpdateChapterMastery}
                   onUpdateChapterNote={handleUpdateChapterNote}
                   onAddChapter={handleAddChapter}
+                  onDeleteChapter={handleDeleteChapter}
+                  onAddMaterial={handleAddMaterial}
+                  onUpdateMaterialNote={handleUpdateMaterialNote}
+                  onDeleteMaterial={handleDeleteMaterial}
+                  onExtractTextToFlashcards={handleExtractTextToFlashcards}
+                  onFindResourcesForCourse={handleFindResourcesForCourse}
                   onNavigate={setTab}
                 />
               )}
@@ -617,6 +715,14 @@ export default function App() {
                 <FormulasPage
                   courses={state.courses}
                   formulas={state.formulas}
+                  studentLabel={[
+                    state.settings.studentName,
+                    state.settings.school,
+                    state.settings.major,
+                    state.settings.grade,
+                  ]
+                    .filter((x) => x && !x.includes('点击编辑'))
+                    .join(' · ')}
                   onTogglePin={handleTogglePinFormula}
                   onAddFormula={handleAddFormula}
                 />
@@ -634,8 +740,18 @@ export default function App() {
               )}
               {tab === 'resources' && (
                 <ResourcesPage
+                  courses={state.courses}
+                  focusCourseId={resourceFocusCourseId}
+                  school={state.settings.school}
+                  major={state.settings.major}
                   savedIds={state.savedResourceIds ?? []}
+                  materials={state.uploadedMaterials ?? []}
+                  onSelectFocusCourse={setResourceFocusCourseId}
                   onToggleSave={handleToggleSaveResource}
+                  onAddMaterial={handleAddMaterial}
+                  onUpdateMaterialNote={handleUpdateMaterialNote}
+                  onDeleteMaterial={handleDeleteMaterial}
+                  onExtractTextToFlashcards={handleExtractTextToFlashcards}
                   hasCanvaPoster={false}
                 />
               )}
@@ -644,6 +760,7 @@ export default function App() {
                   state={state}
                   onAddMessage={handleAddTutorMessage}
                   onAddFlashcards={handleAddCards}
+                  onUpdateSettings={updateSettings}
                   onOpenSettings={() => setSettingsOpen(true)}
                 />
               )}

@@ -1,13 +1,17 @@
 import { AppState, Flashcard, QuizQuestion } from '../types';
 import { getCourseMastery, getPriorityScore } from './storage';
 import { daysUntil } from './dates';
+import { callProviderChat, getActiveProviderConfig } from './aiProviders';
 
 export interface TutorReply {
   content: string;
-  source: 'gemini-live' | 'worker-proxy' | 'local-index';
+  source: string;
 }
 
 function buildSystemContext(state: AppState): string {
+  const { school, major, grade, studentName } = state.settings;
+  const profileLine = [school, major, grade].filter((x) => x && !x.includes('点击编辑')).join(' · ');
+
   const courseSummary = state.courses
     .map(
       (c) =>
@@ -22,8 +26,9 @@ function buildSystemContext(state: AppState): string {
     .join('\n');
 
   return `你是「拾光研习 · Scholia」的大学生期末复习 AI 助教。
+学生档案：${studentName}${profileLine ? `（${profileLine}）` : ''}
 请用清晰、鼓励、严谨、结构化的中文回答；数学公式使用 LaTeX（行内 $...$，独立公式 $$...$$）。
-当前学生备考概况：
+当前备考课程概况：
 ${courseSummary}
 未攻克错题摘录：
 ${unresolvedMistakes || '暂无未攻克错题'}
@@ -161,9 +166,10 @@ function localFallbackReply(question: string, state: AppState): TutorReply {
 
 export async function askTutor(question: string, state: AppState): Promise<TutorReply> {
   const systemInstruction = buildSystemContext(state);
+  const { spec, config } = getActiveProviderConfig(state.settings);
 
-  // 1. Prefer Cloudflare Worker proxy if enabled (keeps API key strictly server-side!)
-  if (state.settings.useWorkerProxy) {
+  // 1. Prefer Cloudflare Worker proxy if explicitly enabled for Gemini
+  if (state.settings.useWorkerProxy && spec.id === 'gemini') {
     try {
       const res = await fetch('/api/tutor', {
         method: 'POST',
@@ -171,7 +177,7 @@ export async function askTutor(question: string, state: AppState): Promise<Tutor
         body: JSON.stringify({
           prompt: question,
           systemInstruction,
-          model: state.settings.geminiModel || 'gemini-4-hydrogen',
+          model: config.model || spec.defaultModel,
         }),
       });
       if (res.ok) {
@@ -190,45 +196,21 @@ export async function askTutor(question: string, state: AppState): Promise<Tutor
     }
   }
 
-  // 2. Direct browser Gemini API call when user explicitly provides their own key locally
-  const apiKey = state.settings.geminiApiKey.trim();
-  if (apiKey) {
-    const model = state.settings.geminiModel || 'gemini-4-hydrogen';
+  // 2. Live multi-provider call (Gemini / DeepSeek / GLM / OpenAI / Qwen / Custom)
+  const canCallWithoutKey =
+    spec.id === 'custom' && (config.baseUrl ?? '').includes('localhost');
+  if (config.apiKey.trim() || canCallWithoutKey) {
     try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': apiKey,
-          },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemInstruction }] },
-            contents: [{ role: 'user', parts: [{ text: question }] }],
-            generationConfig: { temperature: 0.45 },
-          }),
-        },
-      );
-      if (!res.ok) {
-        const errText = await res.text();
-        throw new Error(`Gemini API ${res.status}: ${errText.slice(0, 120)}`);
-      }
-      const data = (await res.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      const result = await callProviderChat(spec, config, systemInstruction, question);
+      return {
+        content: result.text,
+        source: `${spec.shortName.toUpperCase()} · ${config.model || spec.defaultModel}`,
       };
-      const text =
-        data.candidates?.[0]?.content?.parts
-          ?.map((p) => p.text ?? '')
-          .join('')
-          .trim() || '';
-      if (!text) throw new Error('空响应');
-      return { content: text, source: 'gemini-live' };
     } catch (err) {
       const fb = localFallbackReply(question, state);
       return {
         source: 'local-index',
-        content: `（Gemini 直连失败：${err instanceof Error ? err.message : '未知错误'}，已切换回离线检索）\n\n${fb.content}`,
+        content: `（${spec.name} 调用失败：${err instanceof Error ? err.message : '未知错误'}；提示：请检查 Key、模型 ID、网络或跨域 CORS 限制，已自动切换回离线检索）\n\n${fb.content}`,
       };
     }
   }

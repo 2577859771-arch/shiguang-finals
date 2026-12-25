@@ -8,9 +8,9 @@ import {
   Flame,
   Layers,
   Plus,
-  Sparkles,
   Target,
   TrendingUp,
+  GraduationCap,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -44,6 +44,7 @@ interface OverviewPageProps {
   onToggleTask: (taskId: string) => void;
   onAddTask: (courseId: string, title: string, minutes: number, priority: 'high' | 'medium' | 'low') => void;
   onSelectGlbName: (name: string) => void;
+  onOpenSettings: () => void;
 }
 
 import { DeskCompanionCard } from '../components/DeskCompanionCard';
@@ -82,6 +83,7 @@ export function OverviewPage({
   onToggleTask,
   onAddTask,
   onSelectGlbName,
+  onOpenSettings,
 }: OverviewPageProps) {
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskCourse, setNewTaskCourse] = useState(state.courses[0]?.id ?? '');
@@ -167,17 +169,25 @@ export function OverviewPage({
         <div className="lg:col-span-7 p-6 sm:p-8 lg:p-9 flex flex-col justify-between">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1 rounded-full bg-[var(--pine-soft)] text-[var(--pine)]">
-                <Sparkles className="w-3.5 h-3.5" />
-                {state.settings.semesterLabel}
-              </span>
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1 rounded-full bg-[var(--pine-soft)] text-[var(--pine)] hover:opacity-85 transition-opacity cursor-pointer"
+                title="点击编辑学校、专业与年级"
+              >
+                <GraduationCap className="w-3.5 h-3.5" />
+                {[state.settings.school, state.settings.major, state.settings.grade]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </button>
               <span className="inline-flex items-center gap-1 text-xs text-[var(--ink-muted)] px-2.5 py-1 rounded-full bg-[var(--bg-soft)]">
                 <Flame className="w-3.5 h-3.5 text-[var(--amber)]" />
                 已连续打卡 <strong className="text-[var(--ink)] tabular-nums">{state.streakDays}</strong> 天
               </span>
             </div>
 
-            <h1 className="font-serif text-2xl sm:text-3xl lg:text-[2.15rem] font-semibold text-[var(--ink)] tracking-tight leading-snug mt-4">
+            <div className="eyebrow mt-4">{state.settings.semesterLabel}</div>
+            <h1 className="display-serif text-3xl sm:text-4xl lg:text-[2.45rem] font-semibold text-[var(--ink)] leading-[1.18] mt-1.5">
               {state.settings.studentName}，{getGreeting()}
             </h1>
             <p className="text-sm sm:text-[15px] text-[var(--ink-muted)] leading-relaxed mt-2.5 max-w-xl">
@@ -547,8 +557,9 @@ export function OverviewPage({
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.25, delay: idx * 0.04 }}
                 onClick={() => onOpenCourse(course.id)}
-                className="editorial-card editorial-card-interactive rounded-2xl p-5 text-left flex flex-col justify-between cursor-pointer group"
+                className="editorial-card editorial-card-interactive rounded-2xl p-5 text-left flex flex-col justify-between cursor-pointer group relative overflow-hidden"
               >
+                <div className={`absolute top-0 inset-x-0 h-[3px] ${pal.bar} opacity-75`} />
                 <div>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">

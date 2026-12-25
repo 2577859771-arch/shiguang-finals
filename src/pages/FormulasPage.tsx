@@ -18,6 +18,7 @@ import { MathBlock } from '../components/MathText';
 interface FormulasPageProps {
   courses: Course[];
   formulas: FormulaItem[];
+  studentLabel: string;
   onTogglePin: (id: string) => void;
   onAddFormula: (f: Omit<FormulaItem, 'id'>) => void;
 }
@@ -25,6 +26,7 @@ interface FormulasPageProps {
 export function FormulasPage({
   courses,
   formulas,
+  studentLabel,
   onTogglePin,
   onAddFormula,
 }: FormulasPageProps) {
@@ -265,10 +267,10 @@ export function FormulasPage({
 
       {/* Dedicated A4 Print Sheet */}
       <div className="print-only print-sheet">
-        <div style={{ borderBottom: '2px solid #1E4D40', paddingBottom: '8px', marginBottom: '12px' }}>
+        <div style={{ borderBottom: '2px solid #1A473B', paddingBottom: '8px', marginBottom: '12px' }}>
           <h1 style={{ fontSize: '20px', fontWeight: 700, margin: 0 }}>拾光研习 · 考前 A4 浓缩速记纸</h1>
           <p style={{ fontSize: '11px', color: '#555', margin: '4px 0 0' }}>
-            共收录 {pinnedList.length} 条钉选核心公式 · 生成于 {new Date().toLocaleDateString('zh-CN')}
+            {studentLabel} · 共收录 {pinnedList.length} 条钉选核心公式 · 生成于 {new Date().toLocaleDateString('zh-CN')}
           </p>
         </div>
         <div className="print-columns">

@@ -8,8 +8,10 @@ import {
   Settings2,
   Bot,
   Loader2,
+  ExternalLink,
 } from 'lucide-react';
-import { AppState, Flashcard, TutorMessage } from '../types';
+import { AiProviderId, AppSettings, AppState, Flashcard, TutorMessage } from '../types';
+import { AI_PROVIDERS, getActiveProviderConfig } from '../lib/aiProviders';
 import { askTutor, buildNotePromptForExternalAI, parseNotesToFlashcards } from '../lib/aiTutor';
 import { MathText } from '../components/MathText';
 
@@ -17,6 +19,7 @@ interface TutorPageProps {
   state: AppState;
   onAddMessage: (msg: TutorMessage) => void;
   onAddFlashcards: (cards: Flashcard[]) => void;
+  onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onOpenSettings: () => void;
 }
 
@@ -32,6 +35,7 @@ export function TutorPage({
   state,
   onAddMessage,
   onAddFlashcards,
+  onUpdateSettings,
   onOpenSettings,
 }: TutorPageProps) {
   const [input, setInput] = useState('');
@@ -42,7 +46,11 @@ export function TutorPage({
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const isLiveMode = Boolean(state.settings.useWorkerProxy || state.settings.geminiApiKey.trim());
+  const { spec: activeSpec, config: activeCfg } = getActiveProviderConfig(state.settings);
+  const isLiveMode = Boolean(
+    (state.settings.useWorkerProxy && activeSpec.id === 'gemini') ||
+      activeCfg.apiKey.trim(),
+  );
 
   const handleSend = async (promptText?: string) => {
     const text = (promptText ?? input).trim();
@@ -100,30 +108,50 @@ export function TutorPage({
     <div className="space-y-5 pb-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-[var(--ink)]">
+          <div className="eyebrow">MULTI-MODEL AI TUTOR</div>
+          <h1 className="display-serif text-2xl sm:text-3xl font-semibold text-[var(--ink)] mt-1">
             AI 助教与笔记工坊
           </h1>
           <p className="text-sm text-[var(--ink-muted)] mt-1">
-            支持 Gemini API 直连、Cloudflare Worker <code className="font-mono text-xs">/api/tutor</code> 密钥代理，以及离线智能检索兜底。
+            自由切换 Gemini / DeepSeek / GLM / GPT / Qwen，一键直达对应平台复制 API Key；未填 Key 时离线检索立即可用。
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium border cursor-pointer ${
-            isLiveMode
-              ? 'bg-[var(--pine-soft)] text-[var(--pine)] border-[var(--pine)]/35'
-              : 'bg-[var(--brass-soft)] text-[var(--brass)] border-[var(--brass)]/35'
-          }`}
-        >
-          <Settings2 className="w-3.5 h-3.5" />
-          {isLiveMode
-            ? state.settings.useWorkerProxy
-              ? '已启用 Worker 代理模式'
-              : `已连接 ${state.settings.geminiModel}`
-            : '离线检索模式 · 点击填入 Gemini Key'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={activeSpec.id}
+            onChange={(e) => onUpdateSettings({ activeProvider: e.target.value as AiProviderId })}
+            aria-label="切换 AI 平台"
+            className="px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium text-[var(--ink)]"
+          >
+            {AI_PROVIDERS.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.shortName} · {state.settings.providerConfigs?.[p.id]?.model || p.defaultModel}
+              </option>
+            ))}
+          </select>
+          <a
+            href={activeSpec.apiKeyUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--pine)] text-[var(--pine-fg)] text-xs font-medium hover:opacity-92"
+          >
+            获取 {activeSpec.shortName} Key
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border cursor-pointer ${
+              isLiveMode
+                ? 'bg-[var(--pine-soft)] text-[var(--pine)] border-[var(--pine)]/35'
+                : 'bg-[var(--brass-soft)] text-[var(--brass)] border-[var(--brass)]/35'
+            }`}
+          >
+            <Settings2 className="w-3.5 h-3.5" />
+            {isLiveMode ? `已连接 ${activeSpec.shortName}` : '填入 Key / 换模型'}
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -162,7 +190,9 @@ export function TutorPage({
                         ? 'GEMINI LIVE'
                         : msg.source === 'worker-proxy'
                           ? 'CLOUDFLARE WORKER /API/TUTOR'
-                          : 'OFFLINE KNOWLEDGE INDEX'}
+                          : msg.source === 'local-index'
+                            ? 'OFFLINE KNOWLEDGE INDEX'
+                            : msg.source}
                     </div>
                   )}
                   <MathText text={msg.content} />

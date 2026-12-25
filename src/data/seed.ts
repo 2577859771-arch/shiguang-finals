@@ -1,5 +1,6 @@
 import { AppState } from '../types';
 import { addDaysISO, todayISO } from '../lib/dates';
+import { createDefaultProviderConfigs } from '../lib/aiProviders';
 
 const now = Date.now();
 const HOUR = 60 * 60 * 1000;
@@ -10,11 +11,17 @@ export function createSeedState(): AppState {
     streakDays: 9,
     lastActiveDate: todayISO(),
     savedResourceIds: ['res-hello-algo', 'res-zju', 'res-linalg-zlotus'],
+    uploadedMaterials: [],
     settings: {
       theme: 'light',
       studentName: '林同学',
+      school: '你的大学（点击编辑）',
+      major: '计算机 / 理工通识',
+      grade: '大二上',
       semesterLabel: '2026–2027 第一学期 · 期末周',
       dailyGoalMinutes: 240,
+      activeProvider: 'gemini',
+      providerConfigs: createDefaultProviderConfigs(),
       geminiApiKey: '',
       geminiModel: 'gemini-4-hydrogen',
       useWorkerProxy: false,

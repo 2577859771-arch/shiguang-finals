@@ -8,15 +8,20 @@ import {
   Sun,
   Moon,
   Sparkles,
-  Cloud,
-  Github,
-  Box,
-  Palette,
-  Bot,
+  ExternalLink,
   CheckCircle2,
   AlertCircle,
+  Loader2,
+  GraduationCap,
 } from 'lucide-react';
-import { AppSettings } from '../types';
+import { AiProviderId, AppSettings, ProviderConfig } from '../types';
+import {
+  AI_PROVIDERS,
+  AI_PROVIDER_MAP,
+  callProviderChat,
+  createDefaultProviderConfigs,
+  detectProviderFromModel,
+} from '../lib/aiProviders';
 
 interface SettingsModalProps {
   open: boolean;
@@ -28,6 +33,8 @@ interface SettingsModalProps {
   onReset: () => void;
 }
 
+const GRADE_OPTIONS = ['大一上', '大一下', '大二上', '大二下', '大三上', '大三下', '大四上', '大四下', '研一', '研二', '专升本 / 考研'];
+
 export function SettingsModal({
   open,
   onClose,
@@ -38,16 +45,89 @@ export function SettingsModal({
   onReset,
 }: SettingsModalProps) {
   const [confirmReset, setConfirmReset] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
-    if (!open) setConfirmReset(false);
+    if (!open) {
+      setConfirmReset(false);
+      setTestResult(null);
+    }
   }, [open]);
+
+  const activeSpec = AI_PROVIDER_MAP[settings.activeProvider] ?? AI_PROVIDER_MAP.gemini;
+  const providerConfigs = settings.providerConfigs ?? createDefaultProviderConfigs();
+  const activeCfg: ProviderConfig = providerConfigs[activeSpec.id] ?? {
+    apiKey: '',
+    model: activeSpec.defaultModel,
+    baseUrl: activeSpec.defaultBaseUrl,
+  };
+
+  const updateProviderCfg = (providerId: AiProviderId, patch: Partial<ProviderConfig>) => {
+    const next = {
+      ...providerConfigs,
+      [providerId]: {
+        ...providerConfigs[providerId],
+        ...patch,
+      },
+    };
+    const topPatch: Partial<AppSettings> = { providerConfigs: next };
+    if (providerId === 'gemini') {
+      if (patch.apiKey !== undefined) topPatch.geminiApiKey = patch.apiKey;
+      if (patch.model !== undefined) topPatch.geminiModel = patch.model;
+    }
+    onUpdateSettings(topPatch);
+  };
+
+  const handleModelInput = (val: string) => {
+    const guessed = detectProviderFromModel(val);
+    if (guessed && guessed !== activeSpec.id && activeSpec.id !== 'custom') {
+      // Gently switch provider so the API key link immediately points to the right platform!
+      onUpdateSettings({
+        activeProvider: guessed,
+        providerConfigs: {
+          ...providerConfigs,
+          [guessed]: {
+            ...providerConfigs[guessed],
+            model: val,
+          },
+        },
+        ...(guessed === 'gemini' ? { geminiModel: val } : {}),
+      });
+    } else {
+      updateProviderCfg(activeSpec.id, { model: val });
+    }
+  };
+
+  const handleTest = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await callProviderChat(
+        activeSpec,
+        activeCfg,
+        '你是一个连通性测试助手，请只回复 OK。',
+        'ping',
+      );
+      setTestResult({
+        ok: true,
+        text: `连接成功！${activeSpec.shortName}（${activeCfg.model}）响应耗时 ${res.latencyMs}ms`,
+      });
+    } catch (err) {
+      setTestResult({
+        ok: false,
+        text: `连接失败：${err instanceof Error ? err.message : '请检查 Key、模型 ID 或跨域 CORS 设置'}`,
+      });
+    } finally {
+      setTesting(false);
+    }
+  };
 
   return (
     <AnimatePresence>
       {open && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs no-print"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs no-print"
           role="dialog"
           aria-modal="true"
           aria-labelledby="settings-title"
@@ -59,40 +139,90 @@ export function SettingsModal({
             exit={{ opacity: 0, y: 10, scale: 0.98 }}
             transition={{ duration: 0.2 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-2xl bg-[var(--surface)] border border-[var(--border)] shadow-2xl p-6 md:p-7"
+            className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-3xl bg-[var(--surface)] border border-[var(--border)] shadow-2xl p-6 md:p-8"
           >
-            <div className="flex items-start justify-between gap-4 pb-4 border-b border-[var(--border)]">
+            <div className="flex items-start justify-between gap-4 pb-5 border-b border-[var(--border)]">
               <div>
-                <h2 id="settings-title" className="font-serif text-xl font-semibold text-[var(--ink)]">
-                  工作台设置与生态连接
+                <div className="eyebrow">PREFERENCES &amp; API HUB</div>
+                <h2 id="settings-title" className="display-serif text-2xl font-semibold text-[var(--ink)] mt-1">
+                  个人档案、多模型 API 与备份
                 </h2>
-                <p className="text-sm text-[var(--ink-muted)] mt-1">
-                  数据默认保存在浏览器本地；可随时导出备份，或连接 Gemini API 与 Cloudflare Worker。
+                <p className="text-xs text-[var(--ink-muted)] mt-1">
+                  所有档案、文件与 API Key 均仅存于你的本机浏览器；导出备份时会自动剔除所有 API Key。
                 </p>
               </div>
               <button
                 type="button"
                 onClick={onClose}
-                className="p-2 rounded-full hover:bg-[var(--bg-soft)] text-[var(--ink-muted)] transition-colors cursor-pointer"
+                className="p-2 rounded-full hover:bg-[var(--bg-soft)] text-[var(--ink-muted)] cursor-pointer"
                 aria-label="关闭设置"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="mt-5 space-y-6">
-              {/* Profile & Appearance */}
-              <section className="space-y-3">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-subtle)]">
-                  个人偏好与外观
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="mt-6 space-y-7">
+              {/* Student Profile: School / Major / Grade */}
+              <section className="space-y-3.5">
+                <div className="flex items-center gap-2">
+                  <GraduationCap className="w-4 h-4 text-[var(--pine)]" />
+                  <h3 className="text-xs font-semibold tracking-wider uppercase text-[var(--ink-subtle)]">
+                    个人学籍档案（同步至 AI 助教与智能找资料）
+                  </h3>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <label className="block">
                     <span className="text-xs text-[var(--ink-muted)]">称呼</span>
                     <input
                       type="text"
                       value={settings.studentName}
                       onChange={(e) => onUpdateSettings({ studentName: e.target.value })}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-sm text-[var(--ink)]"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-xs text-[var(--ink-muted)]">所在学校</span>
+                    <input
+                      type="text"
+                      placeholder="例：武汉大学"
+                      value={settings.school}
+                      onChange={(e) => onUpdateSettings({ school: e.target.value })}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-sm text-[var(--ink)]"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-xs text-[var(--ink-muted)]">专业方向</span>
+                    <input
+                      type="text"
+                      placeholder="例：软件工程"
+                      value={settings.major}
+                      onChange={(e) => onUpdateSettings({ major: e.target.value })}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-sm text-[var(--ink)]"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-xs text-[var(--ink-muted)]">年级</span>
+                    <select
+                      value={settings.grade}
+                      onChange={(e) => onUpdateSettings({ grade: e.target.value })}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-sm text-[var(--ink)]"
+                    >
+                      {GRADE_OPTIONS.map((g) => (
+                        <option key={g} value={g}>
+                          {g}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <label className="sm:col-span-2 block">
+                    <span className="text-xs text-[var(--ink-muted)]">学期标签</span>
+                    <input
+                      type="text"
+                      value={settings.semesterLabel}
+                      onChange={(e) => onUpdateSettings({ semesterLabel: e.target.value })}
                       className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-sm text-[var(--ink)]"
                     />
                   </label>
@@ -111,173 +241,240 @@ export function SettingsModal({
                     />
                   </label>
                 </div>
-                <label className="block">
-                  <span className="text-xs text-[var(--ink-muted)]">学期标签</span>
-                  <input
-                    type="text"
-                    value={settings.semesterLabel}
-                    onChange={(e) => onUpdateSettings({ semesterLabel: e.target.value })}
-                    className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-sm text-[var(--ink)]"
-                  />
-                </label>
-                <div className="flex items-center gap-2 pt-1">
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => onUpdateSettings({ theme: 'light' })}
-                    className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm border transition-all cursor-pointer ${
+                    className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs border transition-all cursor-pointer ${
                       settings.theme === 'light'
                         ? 'bg-[var(--pine-soft)] text-[var(--pine)] border-[var(--pine)]/40 font-medium'
                         : 'border-[var(--border)] text-[var(--ink-muted)] hover:bg-[var(--bg-soft)]'
                     }`}
                   >
-                    <Sun className="w-4 h-4" />
+                    <Sun className="w-3.5 h-3.5" />
                     晨光书房（浅色）
                   </button>
                   <button
                     type="button"
                     onClick={() => onUpdateSettings({ theme: 'dark' })}
-                    className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm border transition-all cursor-pointer ${
+                    className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs border transition-all cursor-pointer ${
                       settings.theme === 'dark'
                         ? 'bg-[var(--pine-soft)] text-[var(--pine)] border-[var(--pine)]/40 font-medium'
                         : 'border-[var(--border)] text-[var(--ink-muted)] hover:bg-[var(--bg-soft)]'
                     }`}
                   >
-                    <Moon className="w-4 h-4" />
+                    <Moon className="w-3.5 h-3.5" />
                     深夜自习（深色）
                   </button>
                 </div>
               </section>
 
-              {/* Gemini API Settings */}
-              <section className="space-y-3 pt-4 border-t border-[var(--border)]">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[var(--pine)]" />
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-subtle)]">
-                    Gemini API 实时 AI 助教配置
-                  </h3>
-                </div>
-                <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
-                  生产环境推荐部署到 Cloudflare Workers 并使用{' '}
-                  <code className="px-1 py-0.5 rounded bg-[var(--bg-soft)] font-mono">
-                    wrangler secret put GEMINI_API_KEY
-                  </code>{' '}
-                  代理密钥；本地试用也可直接粘贴你的 Gemini API Key（仅存本机浏览器，导出备份会自动脱敏）。
-                </p>
-                <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[var(--bg)] border border-[var(--border)]">
-                  <div>
-                    <div className="text-sm font-medium text-[var(--ink)]">优先使用 Cloudflare Worker 代理</div>
-                    <div className="text-xs text-[var(--ink-muted)]">调用同源 /api/tutor，不在浏览器暴露密钥</div>
+              {/* Multi-Provider AI Hub */}
+              <section className="space-y-4 pt-5 border-t border-[var(--border)]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-[var(--pine)]" />
+                    <h3 className="text-xs font-semibold tracking-wider uppercase text-[var(--ink-subtle)]">
+                      多模型 AI 助教接入（支持一键跳转官网复制 API Key）
+                    </h3>
                   </div>
-                  <input
-                    type="checkbox"
-                    checked={settings.useWorkerProxy}
-                    onChange={(e) => onUpdateSettings({ useWorkerProxy: e.target.checked })}
-                    className="w-4 h-4 accent-[var(--pine)] cursor-pointer"
-                  />
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <label className="sm:col-span-2 block">
-                    <span className="text-xs text-[var(--ink-muted)]">Gemini API Key（仅本地使用）</span>
-                    <input
-                      type="password"
-                      placeholder="AIza...（留空则使用离线智能检索）"
-                      value={settings.geminiApiKey}
-                      onChange={(e) => onUpdateSettings({ geminiApiKey: e.target.value })}
-                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-sm text-[var(--ink)] font-mono"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="text-xs text-[var(--ink-muted)]">模型 ID</span>
-                    <input
-                      type="text"
-                      value={settings.geminiModel}
-                      onChange={(e) => onUpdateSettings({ geminiModel: e.target.value })}
-                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-sm text-[var(--ink)] font-mono"
-                    />
-                  </label>
-                </div>
-              </section>
 
-              {/* Ecosystem readiness */}
-              <section className="space-y-3 pt-4 border-t border-[var(--border)]">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-subtle)]">
-                  已集成工程生态状态
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {[
-                    {
-                      icon: Github,
-                      name: 'GitHub 仓库',
-                      desc: '本地已初始化 Git，可随时推送至你的账号',
-                      ready: true,
-                    },
-                    {
-                      icon: Cloud,
-                      name: 'Cloudflare Workers',
-                      desc: '已含 wrangler.jsonc 与 /api/tutor 代理源码',
-                      ready: true,
-                    },
-                    {
-                      icon: Bot,
-                      name: 'Antigravity SDK',
-                      desc: '已附 agent/study_coach.py 自主备考脚本',
-                      ready: true,
-                    },
-                    {
-                      icon: Sparkles,
-                      name: 'Gemini API',
-                      desc: settings.geminiApiKey || settings.useWorkerProxy ? '已配置实时模式' : '未填 Key（离线检索可用）',
-                      ready: Boolean(settings.geminiApiKey || settings.useWorkerProxy),
-                    },
-                    {
-                      icon: Box,
-                      name: 'Tripo 3D 摆件',
-                      desc: '支持在总览上传自定义 .glb 模型展示',
-                      ready: false,
-                    },
-                    {
-                      icon: Palette,
-                      name: 'Canva 视觉物料',
-                      desc: '已生成「期末冲刺指南」可编辑竖版海报',
-                      ready: true,
-                    },
-                  ].map((item) => (
-                    <div
-                      key={item.name}
-                      className="flex items-start gap-2.5 p-3 rounded-xl border border-[var(--border)] bg-[var(--bg)]/60"
-                    >
-                      <item.icon className="w-4 h-4 mt-0.5 text-[var(--pine)] shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-[var(--ink)]">{item.name}</span>
-                          {item.ready ? (
+                {/* Provider switcher pills */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {AI_PROVIDERS.map((p) => {
+                    const selected = activeSpec.id === p.id;
+                    const hasKey = Boolean(providerConfigs[p.id]?.apiKey?.trim());
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          onUpdateSettings({ activeProvider: p.id });
+                          setTestResult(null);
+                        }}
+                        className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                          selected
+                            ? 'border-[var(--pine)] bg-[var(--pine-soft)]/70 shadow-xs'
+                            : 'border-[var(--border)] bg-[var(--bg)]/60 hover:border-[var(--border-strong)]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-semibold text-[var(--ink)]">{p.shortName}</span>
+                          {hasKey ? (
                             <CheckCircle2 className="w-3.5 h-3.5 text-[var(--pine)] shrink-0" />
                           ) : (
-                            <AlertCircle className="w-3.5 h-3.5 text-[var(--brass)] shrink-0" />
+                            <span className="w-2 h-2 rounded-full bg-[var(--border-strong)] shrink-0" />
                           )}
                         </div>
-                        <p className="text-[11px] text-[var(--ink-muted)] mt-0.5 leading-snug">{item.desc}</p>
+                        <div className="text-[10px] text-[var(--ink-muted)] mt-1 line-clamp-1 font-mono">
+                          {providerConfigs[p.id]?.model || p.defaultModel}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Active Provider Card with direct API console link */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-[var(--bg)] border border-[var(--border)] space-y-3.5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="display-serif font-semibold text-lg text-[var(--ink)]">
+                        {activeSpec.name}
                       </div>
+                      <p className="text-xs text-[var(--ink-muted)] mt-0.5">{activeSpec.tagline}</p>
                     </div>
-                  ))}
+                    <a
+                      href={activeSpec.apiKeyUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--pine)] text-[var(--pine-fg)] text-xs font-medium hover:opacity-92 transition-opacity shrink-0"
+                    >
+                      {activeSpec.apiKeyUrlLabel}
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="block">
+                      <span className="text-xs text-[var(--ink-muted)]">
+                        API Key（粘贴后自动保存至本机）
+                      </span>
+                      <input
+                        type="password"
+                        placeholder={activeSpec.keyPlaceholder}
+                        value={activeCfg.apiKey}
+                        onChange={(e) => updateProviderCfg(activeSpec.id, { apiKey: e.target.value })}
+                        className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-sm text-[var(--ink)] font-mono"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-xs text-[var(--ink-muted)]">
+                        想用的模型 ID（输入关键字可自动识别平台）
+                      </span>
+                      <input
+                        type="text"
+                        list="suggested-models"
+                        value={activeCfg.model}
+                        onChange={(e) => handleModelInput(e.target.value)}
+                        placeholder={activeSpec.defaultModel}
+                        className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-sm text-[var(--ink)] font-mono"
+                      />
+                      <datalist id="suggested-models">
+                        {AI_PROVIDERS.flatMap((p) => p.suggestedModels).map((m) => (
+                          <option key={m} value={m} />
+                        ))}
+                      </datalist>
+                    </label>
+                  </div>
+
+                  {/* Quick model chips */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-[var(--ink-subtle)] mr-1">推荐模型：</span>
+                    {activeSpec.suggestedModels.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => updateProviderCfg(activeSpec.id, { model: m })}
+                        className={`text-[11px] font-mono px-2 py-0.5 rounded-lg border cursor-pointer ${
+                          activeCfg.model === m
+                            ? 'bg-[var(--pine-soft)] text-[var(--pine)] border-[var(--pine)]/40 font-medium'
+                            : 'bg-[var(--surface)] text-[var(--ink-muted)] border-[var(--border)] hover:text-[var(--ink)]'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+
+                  {activeSpec.id === 'custom' && (
+                    <label className="block">
+                      <span className="text-xs text-[var(--ink-muted)]">
+                        Base URL（OpenAI 兼容，如 https://api.siliconflow.cn/v1）
+                      </span>
+                      <input
+                        type="text"
+                        value={activeCfg.baseUrl ?? activeSpec.defaultBaseUrl}
+                        onChange={(e) => updateProviderCfg('custom', { baseUrl: e.target.value })}
+                        className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs text-[var(--ink)] font-mono"
+                      />
+                    </label>
+                  )}
+
+                  {activeSpec.id === 'gemini' && (
+                    <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
+                      <div>
+                        <div className="text-xs font-medium text-[var(--ink)]">
+                          优先使用 Cloudflare Worker 代理 `/api/tutor`
+                        </div>
+                        <div className="text-[11px] text-[var(--ink-subtle)]">
+                          部署至 Cloudflare Workers 并配置 secret 后，可不在浏览器暴露 Key
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={settings.useWorkerProxy}
+                        onChange={(e) => onUpdateSettings({ useWorkerProxy: e.target.checked })}
+                        className="w-4 h-4 accent-[var(--pine)] cursor-pointer"
+                      />
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <a
+                      href={activeSpec.docsUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[11px] text-[var(--ink-subtle)] hover:text-[var(--pine)] underline"
+                    >
+                      查看 {activeSpec.shortName} 官方接口文档
+                    </a>
+                    <button
+                      type="button"
+                      disabled={testing}
+                      onClick={handleTest}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] text-xs font-medium text-[var(--ink)] hover:bg-[var(--bg-soft)] cursor-pointer disabled:opacity-50"
+                    >
+                      {testing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      测试连通性
+                    </button>
+                  </div>
+
+                  {testResult && (
+                    <div
+                      className={`flex items-start gap-2 text-xs px-3 py-2 rounded-xl ${
+                        testResult.ok
+                          ? 'bg-[var(--pine-soft)] text-[var(--pine)]'
+                          : 'bg-[var(--danger-soft)] text-[var(--danger)]'
+                      }`}
+                    >
+                      {testResult.ok ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      )}
+                      <span>{testResult.text}</span>
+                    </div>
+                  )}
                 </div>
               </section>
 
-              {/* Backup */}
-              <section className="space-y-3 pt-4 border-t border-[var(--border)]">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-subtle)]">
+              {/* Backup & Reset */}
+              <section className="space-y-3 pt-5 border-t border-[var(--border)]">
+                <h3 className="text-xs font-semibold tracking-wider uppercase text-[var(--ink-subtle)]">
                   本地数据备份与重置
                 </h3>
                 <div className="flex flex-wrap gap-2.5">
                   <button
                     type="button"
                     onClick={onExport}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-[var(--pine)] text-[var(--pine-fg)] hover:opacity-92 transition-opacity cursor-pointer"
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-[var(--pine)] text-[var(--pine-fg)] hover:opacity-92 cursor-pointer"
                   >
                     <Download className="w-4 h-4" />
                     导出 JSON 备份
                   </button>
-                  <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium border border-[var(--border-strong)] text-[var(--ink)] hover:bg-[var(--bg-soft)] transition-colors cursor-pointer">
+                  <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium border border-[var(--border-strong)] text-[var(--ink)] hover:bg-[var(--bg-soft)] cursor-pointer">
                     <Upload className="w-4 h-4" />
                     导入备份恢复
                     <input
@@ -295,7 +492,7 @@ export function SettingsModal({
                     <button
                       type="button"
                       onClick={() => setConfirmReset(true)}
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm text-[var(--amber)] border border-[var(--amber)]/35 hover:bg-[var(--amber-soft)] transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm text-[var(--amber)] border border-[var(--amber)]/35 hover:bg-[var(--amber-soft)] cursor-pointer"
                     >
                       <RotateCcw className="w-4 h-4" />
                       恢复示例数据
@@ -308,7 +505,7 @@ export function SettingsModal({
                         setConfirmReset(false);
                         onClose();
                       }}
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-[#B4423B] text-white cursor-pointer"
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-[#AD3C35] text-white cursor-pointer"
                     >
                       确认覆盖重置
                     </button>
