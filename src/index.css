@@ -1,0 +1,239 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-serif: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
+  --font-sans: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-paper: #f7f4ee;
+  --color-paper-soft: #f0ebe1;
+  --color-surface: #ffffff;
+  --color-surface-hover: #fcfbf8;
+  --color-border-hair: #e6dfd4;
+  --color-border-strong: #d4cab9;
+  --color-ink: #1e1c18;
+  --color-ink-muted: #625b51;
+  --color-ink-subtle: #8c8478;
+
+  --color-pine: #1e4d40;
+  --color-pine-hover: #173c32;
+  --color-pine-soft: #e6efe9;
+  --color-amber: #c26b3a;
+  --color-amber-soft: #f7ebe3;
+  --color-brass: #b0883b;
+  --color-brass-soft: #f5efe0;
+  --color-slate-accent: #3d5a73;
+  --color-slate-soft: #e7eef4;
+  --color-plum: #6d4c5b;
+  --color-plum-soft: #f1eaed;
+  --color-danger: #b4423b;
+  --color-danger-soft: #faeae8;
+}
+
+:root {
+  color-scheme: light;
+  --bg: #f7f4ee;
+  --bg-soft: #efe9de;
+  --surface: #ffffff;
+  --surface-elevated: #fffdf9;
+  --border: #e5ded2;
+  --border-strong: #d2c7b6;
+  --ink: #1e1c18;
+  --ink-muted: #625b51;
+  --ink-subtle: #8a8276;
+  --pine: #1e4d40;
+  --pine-fg: #f7f4ee;
+  --pine-soft: #e7f0eb;
+  --amber: #c26b3a;
+  --amber-soft: #f8ece4;
+  --brass: #b0883b;
+  --brass-soft: #f5efe0;
+  --shadow-card: 0 1px 2px rgba(30, 28, 24, 0.04), 0 8px 28px -16px rgba(30, 28, 24, 0.14);
+  --shadow-lift: 0 12px 36px -14px rgba(30, 28, 24, 0.18), 0 2px 6px rgba(30, 28, 24, 0.04);
+}
+
+.dark {
+  color-scheme: dark;
+  --bg: #141715;
+  --bg-soft: #1c201d;
+  --surface: #1e221f;
+  --surface-elevated: #242925;
+  --border: #2e342f;
+  --border-strong: #3d453f;
+  --ink: #f1ece3;
+  --ink-muted: #b3aca0;
+  --ink-subtle: #7f7a70;
+  --pine: #67b49b;
+  --pine-fg: #10201a;
+  --pine-soft: #1f332c;
+  --amber: #e2915c;
+  --amber-soft: #36251b;
+  --brass: #d5b265;
+  --brass-soft: #332c1d;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25), 0 10px 30px -18px rgba(0, 0, 0, 0.55);
+  --shadow-lift: 0 18px 42px -18px rgba(0, 0, 0, 0.72), 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Subtle paper grain overlay in light mode */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.35;
+  background-image: radial-gradient(rgba(30, 28, 24, 0.045) 0.7px, transparent 0.7px);
+  background-size: 20px 20px;
+}
+
+.dark body::before {
+  opacity: 0.14;
+  background-image: radial-gradient(rgba(241, 236, 227, 0.08) 0.7px, transparent 0.7px);
+}
+
+.editorial-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+.editorial-card-interactive:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-lift);
+  border-color: var(--border-strong);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 3D Flashcard flip helpers */
+.perspective-1200 {
+  perspective: 1200px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+/* KaTeX refinement for Chinese scholarly context */
+.katex {
+  font-size: 1.04em;
+  color: inherit;
+}
+
+.katex-display {
+  margin: 0.6em 0 !important;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+}
+
+/* Clean scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(138, 130, 118, 0.3);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(138, 130, 118, 0.5);
+}
+
+/* Focus rings */
+:focus-visible {
+  outline: 2px solid var(--pine);
+  outline-offset: 2px;
+}
+
+/* Dedicated A4 Cheat Sheet Print Layout */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+
+  body::before {
+    display: none !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-sheet {
+    display: block !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    max-width: 100% !important;
+    background: #fff !important;
+    color: #111 !important;
+  }
+
+  .print-columns {
+    column-count: 2;
+    column-gap: 18px;
+  }
+
+  .print-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    border: 1px solid #d4d4d4 !important;
+    padding: 10px 12px !important;
+    margin-bottom: 10px !important;
+    border-radius: 8px !important;
+    background: #fff !important;
+  }
+
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+}
+
+.print-only {
+  display: none;
+}
